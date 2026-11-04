@@ -1,0 +1,72 @@
+# Local stack: Postgres 16 + pgvector, MinIO (S3 for Iceberg).
+# Ollama runs on the host — not in this compose file.
+# API / chat services are added in later phases; keep UVICORN_WORKERS=1 then.
+
+name: otf-agentic-sql
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: otf-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-otf}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-otf_dev_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-otf_control}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - otf_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-otf} -d ${POSTGRES_DB:-otf_control}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - otf
+
+  minio:
+    image: quay.io/minio/minio:latest
+    container_name: otf-minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_change_me}
+    ports:
+      - "${MINIO_API_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    volumes:
+      - otf_minio:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - otf
+
+  # Creates the Iceberg warehouse bucket once MinIO is healthy.
+  minio-init:
+    image: quay.io/minio/mc:latest
+    container_name: otf-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD};
+      mc mb --ignore-existing local/warehouse;
+      exit 0;
+      "
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_change_me}
+    networks:
+      - otf
+
+networks:
+  otf:
+    name: otf-net
+
+volumes:
+  otf_pgdata:
+  otf_minio:

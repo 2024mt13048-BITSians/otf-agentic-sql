@@ -1,0 +1,41 @@
+# Secrets / local env
+.env
+.env.local
+*.pem
+*.key
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Local Iceberg catalog + seed state
+warehouse/.catalog/
+warehouse/.seed_state/
+warehouse/data/
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp
+
+# Local data / warehouse artifacts
+data/
+*.duckdb
+warehouse/data/
+.minio.sys/
+
+# Slides build artifacts (keep sources)
+slides/*.pptx
+!slides/.gitkeep
+.venv/

@@ -1,0 +1,6 @@
+openapi: 3.1.0
+info:
+  title: otf-agentic-sql Control API
+  version: 0.0.0
+  description: Placeholder — routes land in Phase 5 (see LLD).
+paths: {}

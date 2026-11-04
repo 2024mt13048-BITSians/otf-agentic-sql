@@ -1,0 +1,20 @@
+[
+  {
+    "tenant_id": "demo",
+    "table_name": "dim_promotion",
+    "column_name": "status",
+    "allowed_from": "draft",
+    "allowed_to": "approved",
+    "require_keyed_predicate": true,
+    "key_column": "promo_id"
+  },
+  {
+    "tenant_id": "demo",
+    "table_name": "dim_promotion",
+    "column_name": "owner",
+    "allowed_from": null,
+    "allowed_to": null,
+    "require_keyed_predicate": true,
+    "key_column": "promo_id"
+  }
+]

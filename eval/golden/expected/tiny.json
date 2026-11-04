@@ -1,0 +1,69 @@
+{
+  "scale": "tiny",
+  "scenarios": {
+    "e1": {
+      "rowcount": 3,
+      "sample_row": [
+        "Apparel",
+        0.5
+      ],
+      "sha256": "48094f666da32ac062a74f8455c4c8d5a82de049fe26b0eb10c47a4af2416d29"
+    },
+    "e2": {
+      "rowcount": 4,
+      "sample_row": [
+        1,
+        "East Alpha",
+        15,
+        200.0,
+        200.0,
+        0.0
+      ],
+      "sha256": "da6001cacab9a35b360b1a7bcc4820425fd128e786cbe3c18762422e7a3e1ccf"
+    },
+    "e3": {
+      "rowcount": 2,
+      "sample_row": [
+        "non_promo",
+        530.0
+      ],
+      "sha256": "b2b1d6536686f6671ea701ae0808c7231a3b3a69ffd68de4ef4dcf8ef3705fcf"
+    },
+    "e4": {
+      "rowcount": 2,
+      "sample_row": [
+        1,
+        "East Alpha",
+        0.008536
+      ],
+      "sha256": "18fa2b66afd73a24fb748f5deaab07b76cfa7c4078393e4e996f7c1db7516601"
+    },
+    "e5": {
+      "rowcount": 2,
+      "sample_row": [
+        "East",
+        17.254902
+      ],
+      "sha256": "f9b4421be9018056e70226231c9064f830da29fd4edd901cd51bd26ca45f85e9"
+    },
+    "e6": {
+      "rowcount": 2,
+      "sample_row": [
+        "store",
+        "returning",
+        2,
+        680.0
+      ],
+      "sha256": "775d61ed847d3faa93f3b7f7a7aad7d91ba67afb2f1307f7d59c1213cf599deb"
+    },
+    "e7": {
+      "rowcount": 1,
+      "sample_row": [
+        "Sony",
+        12000.0,
+        4
+      ],
+      "sha256": "f17f4f29500f6940ab13fd179aa1e50b0cf6548d60c7b0b29cd2c0b8a348533b"
+    }
+  }
+}

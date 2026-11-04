@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>OTF Agentic SQL — Retail POC</title>
+  <link rel="stylesheet" href="/static/chat.css" />
+</head>
+<body>
+  <header>
+    <h1>Retail Lake Assistant</h1>
+    <p class="sub">Iceberg mart · policy-gated SQL · Ollama</p>
+    <div id="health" class="pill">checking…</div>
+  </header>
+
+  <main>
+    <aside>
+      <h2>Working set</h2>
+      <pre id="working-set">—</pre>
+      <h2>Confirm</h2>
+      <div id="confirm-box" class="hidden">
+        <pre id="confirm-sql"></pre>
+        <button id="btn-confirm" type="button">Confirm write</button>
+      </div>
+    </aside>
+    <section class="thread">
+      <div id="messages"></div>
+      <form id="chat-form">
+        <input id="chat-input" type="text" placeholder="Ask about margin, promos, inventory…" autocomplete="off" />
+        <button type="submit">Send</button>
+      </form>
+    </section>
+  </main>
+
+  <script>
+    const API = "{{ api_base }}";
+    let sessionId = null;
+    let pendingToken = null;
+    let pendingKind = "write";
+
+    async function ensureSession() {
+      if (sessionId) return;
+      const r = await fetch(`${API}/sessions`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({tenant_id: "demo", user_id: "analyst"})
+      });
+      const j = await r.json();
+      sessionId = j.session_id;
+      refreshWorkingSet();
+    }
+
+    async function refreshWorkingSet() {
+      if (!sessionId) return;
+      const r = await fetch(`${API}/sessions/${sessionId}/working-set`);
+      const j = await r.json();
+      document.getElementById("working-set").textContent = JSON.stringify(j, null, 2);
+    }
+
+    async function refreshHealth() {
+      const el = document.getElementById("health");
+      try {
+        const r = await fetch(`${API}/health`);
+        const j = await r.json();
+        el.textContent = j.ok ? `ok · ${j.llm_provider}/${j.llm_model}` : `degraded · ollama=${j.ollama}`;
+        el.className = "pill " + (j.ok ? "ok" : "bad");
+      } catch (e) {
+        el.textContent = "api down";
+        el.className = "pill bad";
+      }
+    }
+
+    function addMsg(role, text) {
+      const div = document.createElement("div");
+      div.className = "msg " + role;
+      div.textContent = text;
+      document.getElementById("messages").appendChild(div);
+      div.scrollIntoView({behavior: "smooth"});
+    }
+
+    document.getElementById("chat-form").addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      const input = document.getElementById("chat-input");
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = "";
+      await ensureSession();
+      addMsg("user", text);
+      const r = await fetch(`${API}/sessions/${sessionId}/turns`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({text})
+      });
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const {value, done} = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, {stream: true});
+        const parts = buf.split("\n\n");
+        buf = parts.pop();
+        for (const block of parts) {
+          const lines = block.split("\n");
+          let event = "message";
+          let data = "{}";
+          for (const line of lines) {
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            if (line.startsWith("data:")) data = line.slice(5).trim();
+          }
+          handleEvent(event, JSON.parse(data));
+        }
+      }
+      refreshWorkingSet();
+    });
+
+    function handleEvent(event, data) {
+      if (event === "progress") {
+        addMsg("system", `… ${data.stage}${data.name ? ":" + data.name : ""}`);
+      } else if (event === "text") {
+        addMsg("assistant", data.delta || "");
+      } else if (event === "result") {
+        addMsg("assistant", `Result (${(data.rows||[]).length} rows)\n` +
+          (data.columns||[]).join(" | ") + "\n" +
+          (data.rows||[]).slice(0, 8).map(r => r.join(" | ")).join("\n") +
+          "\nSQL: " + (data.sql||""));
+      } else if (event === "preview") {
+        pendingToken = data.confirm_token;
+        pendingKind = data.kind === "restore" ? "restore" : "write";
+        document.getElementById("confirm-box").classList.remove("hidden");
+        document.getElementById("btn-confirm").textContent =
+          pendingKind === "restore" ? "Confirm restore" : "Confirm write";
+        document.getElementById("confirm-sql").textContent =
+          (data.nl || "") + "\n\n" + (data.sql || "") +
+          `\n\nrows affected: ${data.rowcount ?? "?"}`;
+        addMsg("assistant", (pendingKind === "restore" ? "Restore" : "Write") +
+          " preview ready — confirm in the sidebar.");
+      } else if (event === "clarify") {
+        addMsg("assistant", "Need clarification: " + JSON.stringify(data.questions));
+      } else if (event === "error") {
+        addMsg("system", `Error ${data.code}: ${data.message}`);
+      }
+    }
+
+    document.getElementById("btn-confirm").addEventListener("click", async () => {
+      if (!pendingToken || !sessionId) return;
+      const token = pendingToken;
+      const kind = pendingKind;
+      pendingToken = null;
+      document.getElementById("confirm-box").classList.add("hidden");
+      const path = kind === "restore" ? "restore" : "confirm";
+      const r = await fetch(`${API}/sessions/${sessionId}/${path}`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify({confirm_token: token})
+      });
+      let j;
+      try {
+        j = await r.json();
+      } catch (e) {
+        j = {detail: r.statusText};
+      }
+      if (r.ok && kind === "restore") {
+        addMsg("system", `Restored (${j.mode}) · snapshots ${j.before_snapshot_id} → ${j.after_snapshot_id}`);
+      } else if (r.ok) {
+        addMsg("system", `Write committed · snapshots ${j.before_snapshot_id} → ${j.after_snapshot_id}` +
+          "\nSay \"undo that\" to preview a restore.");
+      } else {
+        addMsg("system", `Confirm failed: ${JSON.stringify(j.detail || j)}`);
+      }
+      refreshWorkingSet();
+    });
+
+    refreshHealth();
+    setInterval(refreshHealth, 15000);
+  </script>
+</body>
+</html>

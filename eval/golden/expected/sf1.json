@@ -1,0 +1,69 @@
+{
+  "scale": "sf1",
+  "scenarios": {
+    "e1": {
+      "rowcount": 6,
+      "sample_row": [
+        "Apparel",
+        0.501407
+      ],
+      "sha256": "3b07c3642827b0bceb2d426e79172bb5e04e51f708f1b7dfc561d24db1876566"
+    },
+    "e2": {
+      "rowcount": 10,
+      "sample_row": [
+        12,
+        "Store 12",
+        52,
+        57143.0,
+        74263.0,
+        -0.230532
+      ],
+      "sha256": "5f8d708c240a73d019e78248aa6b60ac479a33a0dc37245e0975f983c5032413"
+    },
+    "e3": {
+      "rowcount": 2,
+      "sample_row": [
+        "non_promo",
+        314924.0
+      ],
+      "sha256": "33fd9a1aaf293179204857747c6c00eceae108f381d202207497ac7af80c2262"
+    },
+    "e4": {
+      "rowcount": 20,
+      "sample_row": [
+        10,
+        "Store 10",
+        0.020476
+      ],
+      "sha256": "e57adbc7e896996a9f1c00e7c78e21e7b1ddb0257f988857d90419da2fe37c3c"
+    },
+    "e5": {
+      "rowcount": 2,
+      "sample_row": [
+        "East",
+        0.095122
+      ],
+      "sha256": "32c94bcfada04f99bf859dd77f1e89912f87dbbe4261d458999cbe4d0e4461ad"
+    },
+    "e6": {
+      "rowcount": 4,
+      "sample_row": [
+        "store",
+        "new",
+        1897,
+        962146.0
+      ],
+      "sha256": "412fb7786482cb86b11c4a39d692baac7a453418614bf44fcdd743ae92bc7bce"
+    },
+    "e7": {
+      "rowcount": 7,
+      "sample_row": [
+        "Acme",
+        879813.0,
+        10316
+      ],
+      "sha256": "9ff3ecc2c1577f99ae8bd9b707707302b11879d41b2cad824d4b869f568075b9"
+    }
+  }
+}

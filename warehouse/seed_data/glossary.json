@@ -1,0 +1,33 @@
+[
+  {
+    "term_id": "margin",
+    "term": "gross margin pct",
+    "definition": "(SUM(net_paid) - SUM(cost)) / NULLIF(SUM(net_paid),0) on fact_store_sales",
+    "sql_fragment": "(SUM(net_paid) - SUM(cost)) / NULLIF(SUM(net_paid), 0)"
+  },
+  {
+    "term_id": "net_sales",
+    "term": "net sales",
+    "definition": "SUM(net_paid) minus matching fact_store_returns.return_amt when returns in scope"
+  },
+  {
+    "term_id": "same_store",
+    "term": "same-store",
+    "definition": "stores with open_date before both period starts and close_date null or after both ends"
+  },
+  {
+    "term_id": "weeks_of_supply",
+    "term": "weeks of supply",
+    "definition": "AVG(on_hand_qty) at item×warehouse×day grain / (avg weekly units sold); never SUM(on_hand_qty) across days"
+  },
+  {
+    "term_id": "fiscal_period",
+    "term": "fiscal quarter",
+    "definition": "dim_date.fiscal_year + fiscal_quarter; clarify vs calendar before aggregating"
+  },
+  {
+    "term_id": "markdown",
+    "term": "markdown promo",
+    "definition": "dim_promotion.mechanic = 'markdown'"
+  }
+]

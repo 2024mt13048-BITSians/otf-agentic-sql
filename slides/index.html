@@ -1,0 +1,506 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agentic AI on Open Table Format Metadata — v1.0</title>
+<style>
+  :root {
+    --bg: #0b1020;
+    --bg-2: #131a30;
+    --ink: #eef2ff;
+    --muted: #9aa8c7;
+    --line: #26314f;
+    --accent: #57d9c0;
+    --accent-2: #ffb86b;
+    --warn: #ff7a90;
+    --stage-w: 1280px;
+    --stage-h: 720px;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    background: radial-gradient(1200px 700px at 20% -10%, #1a2444 0%, var(--bg) 55%);
+    color: var(--ink);
+    font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+  }
+
+  #viewport {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  #stage {
+    width: var(--stage-w);
+    height: var(--stage-h);
+    position: relative;
+    transform-origin: center center;
+  }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    padding: 54px 64px 68px;
+    display: none;
+    flex-direction: column;
+    background: linear-gradient(160deg, var(--bg-2) 0%, #0d1326 100%);
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    box-shadow: 0 30px 90px rgba(0, 0, 0, .55);
+  }
+
+  .slide.active { display: flex; }
+
+  .eyebrow {
+    font-size: 15px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    color: var(--accent);
+    font-weight: 600;
+    margin-bottom: 12px;
+  }
+
+  h1 { font-size: 54px; line-height: 1.1; margin: 0 0 18px; letter-spacing: -.02em; }
+  h2 { font-size: 38px; line-height: 1.15; margin: 0 0 22px; letter-spacing: -.015em; }
+  h3 { font-size: 19px; margin: 0 0 10px; color: var(--accent-2); letter-spacing: .01em; }
+
+  p, li, td, th { font-size: 18px; line-height: 1.5; }
+  .lede { font-size: 23px; line-height: 1.45; color: #d7e0f7; max-width: 62ch; }
+  .muted { color: var(--muted); }
+
+  ul { margin: 0 0 14px; padding-left: 20px; }
+  li { margin-bottom: 9px; }
+  li::marker { color: var(--accent); }
+
+  code, .mono {
+    font-family: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: .92em;
+    color: #cfe9ff;
+  }
+
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; flex: 1; min-height: 0; }
+  .cols-38 { display: grid; grid-template-columns: 3fr 4fr; gap: 34px; flex: 1; min-height: 0; }
+
+  .card {
+    background: rgba(255, 255, 255, .035);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+  .card + .card { margin-top: 14px; }
+
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--accent); font-size: 15px; text-transform: uppercase; letter-spacing: .07em; font-weight: 600; }
+  tr:last-child td { border-bottom: none; }
+  td.turn { color: var(--accent-2); white-space: nowrap; font-weight: 600; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+  .chip {
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+    font-size: 14px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--line);
+    background: rgba(87, 217, 192, .09);
+    color: #bff3e7;
+  }
+  .chip.dim { background: rgba(255, 184, 107, .09); color: #ffd9ad; }
+
+  .flow { display: flex; flex-direction: column; gap: 10px; }
+  .plane {
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--accent);
+    border-radius: 10px;
+    padding: 12px 16px;
+    background: rgba(255, 255, 255, .03);
+  }
+  .plane b { display: block; font-size: 17px; margin-bottom: 3px; }
+  .plane span { font-size: 15.5px; color: var(--muted); }
+
+  .callout {
+    border-left: 3px solid var(--accent-2);
+    background: rgba(255, 184, 107, .08);
+    padding: 12px 16px;
+    border-radius: 0 10px 10px 0;
+    font-size: 17px;
+  }
+  .callout.warn { border-left-color: var(--warn); background: rgba(255, 122, 144, .09); }
+
+  .badge {
+    display: inline-block;
+    padding: 6px 14px;
+    border-radius: 999px;
+    background: rgba(87, 217, 192, .12);
+    border: 1px solid rgba(87, 217, 192, .45);
+    color: var(--accent);
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .04em;
+  }
+
+  .footer {
+    position: absolute;
+    left: 64px;
+    right: 64px;
+    bottom: 26px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 14px;
+    color: var(--muted);
+    border-top: 1px solid var(--line);
+    padding-top: 12px;
+  }
+
+  #progress {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 3px;
+    background: var(--accent);
+    transition: width .25s ease;
+    z-index: 10;
+  }
+
+  #hint {
+    position: fixed;
+    bottom: 12px;
+    right: 16px;
+    font-size: 12.5px;
+    color: var(--muted);
+    z-index: 10;
+  }
+
+  @media print {
+    @page { size: 1280px 720px; margin: 0; }
+    html, body { overflow: visible; background: #fff; }
+    #viewport { position: static; display: block; }
+    #stage { width: 1280px; height: auto; transform: none !important; }
+    #progress, #hint { display: none; }
+    .slide {
+      display: flex !important;
+      position: relative;
+      width: 1280px;
+      height: 720px;
+      page-break-after: always;
+      break-after: page;
+      border-radius: 0;
+      box-shadow: none;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+  }
+</style>
+</head>
+<body>
+<div id="progress"></div>
+<div id="viewport">
+  <div id="stage">
+
+    <!-- 1 -->
+    <section class="slide active">
+      <div class="eyebrow">Design baseline · v1.0 frozen · 2026-08-19</div>
+      <h1>Agentic AI on<br />Open Table Format metadata</h1>
+      <p class="lede">
+        Use Iceberg / Delta / Hudi metadata as a <b>permission-aware semantic grounding layer</b>, then let an agent
+        <b>clarify intent → generate SQL → execute (read or controlled write) → explain the result</b>,
+        adapting its behaviour to the domain of the tables in the session.
+      </p>
+      <div style="margin-top:26px" class="chips">
+        <span class="chip">Personal lake first</span>
+        <span class="chip">SaaS-shaped seams</span>
+        <span class="chip dim">Enterprise analytics scenarios</span>
+        <span class="chip dim">Confirm-gated writes</span>
+      </div>
+      <div style="margin-top:14px"><span class="badge">Working name: Personal Lake Assistant</span></div>
+      <div class="footer"><span>Agentic AI on OTF metadata</span><span>1 / 7</span></div>
+    </section>
+
+    <!-- 2 -->
+    <section class="slide">
+      <div class="eyebrow">Problem &amp; locked decisions</div>
+      <h2>People want outcomes, not schemas</h2>
+      <div class="cols">
+        <div>
+          <div class="card">
+            <h3>What they actually ask</h3>
+            <ul>
+              <li><b>Lookup / filter</b> — “subscriptions expiring in two to three weeks”</li>
+              <li><b>Cross-table planning</b> — “can I take leave for this hike given my calendar?”</li>
+              <li><b>Safe updates</b> — “drop the priority on that sync”</li>
+              <li><b>Warehouse-grade analytics</b> — “which categories are hurting margin this fiscal quarter?”, “is the sales mart safe to report on?”</li>
+            </ul>
+          </div>
+          <div class="callout">
+            OTF already solves <i>read the right files</i>. The agent has to solve
+            <i>ask the right question, write the right SQL, and mutate only on clear intent</i>.
+          </div>
+        </div>
+        <div class="card">
+          <h3>Locked for v1</h3>
+          <table>
+            <tr><th>Decision</th><th>Choice</th></tr>
+            <tr><td>Tenancy</td><td>Personal lake first; <code>tenant_id</code> seams designed in</td></tr>
+            <tr><td>Mutability</td><td>Read-heavy; writes need preview + confirm + allow-list</td></tr>
+            <tr><td>Latency</td><td>Not an SLO; DuckDB / Spark SQL is fine</td></tr>
+            <tr><td>Glossary</td><td>Data owner curates metrics; agent never invents them</td></tr>
+            <tr><td>Format</td><td>Iceberg only in v1</td></tr>
+          </table>
+        </div>
+      </div>
+      <div class="footer"><span>Problem &amp; locked decisions</span><span>2 / 7</span></div>
+    </section>
+
+    <!-- 3 -->
+    <section class="slide">
+      <div class="eyebrow">Mental model</div>
+      <h2>OTF is a metadata protocol, not a database</h2>
+      <div class="cols-38">
+        <div>
+          <div class="card">
+            <h3>Metadata trees</h3>
+            <ul>
+              <li><b>Iceberg</b> — catalog → metadata JSON → manifest list → manifests with min/max stats → data files</li>
+              <li><b>Delta</b> — <code>_delta_log</code> plus checkpoints</li>
+              <li><b>Hudi</b> — timeline plus metadata table, strong for upserts and CDC</li>
+            </ul>
+          </div>
+          <div class="callout">
+            The agent sits <b>above</b> catalog and table metadata and <b>calls</b> the engine.
+            It never invents file paths or scans raw Parquet itself.
+          </div>
+        </div>
+        <div class="card">
+          <h3>Who owns which layer</h3>
+          <table>
+            <tr><th>Layer</th><th>What it is</th><th>Examples</th></tr>
+            <tr><td>Catalog</td><td>Namespaces, table pointers, access hooks</td><td>Glue, Nessie, Polaris, Unity</td></tr>
+            <tr><td>Table metadata</td><td>Schema, partitions, snapshots, stats, manifests</td><td>Iceberg, Delta, Hudi</td></tr>
+            <tr><td>Data files</td><td>Columnar storage on object store</td><td>Parquet, ORC, Avro</td></tr>
+            <tr><td>Query engine</td><td>Parses SQL, prunes with metadata, executes</td><td>Trino, Spark, DuckDB, Flink</td></tr>
+          </table>
+          <p class="muted" style="margin:12px 0 0">
+            Pruning is the reason the agent can ask big questions cheaply: partition and column statistics
+            eliminate files before a single byte is read.
+          </p>
+        </div>
+      </div>
+      <div class="footer"><span>How OTF fits</span><span>3 / 7</span></div>
+    </section>
+
+    <!-- 4 -->
+    <section class="slide">
+      <div class="eyebrow">Architecture</div>
+      <h2>Four planes, one hard boundary</h2>
+      <div class="cols">
+        <div class="flow">
+          <div class="plane"><b>Conversation plane</b><span>Chat UI, session state, persona and skill selection</span></div>
+          <div class="plane"><b>Agent plane</b><span>Intent router (lookup · planner · updater) · clarifying questions · SQL generation and validation · tools</span></div>
+          <div class="plane"><b>Semantic / RAG plane</b><span>Session table set · schema and comments · owner glossary · safe sample values · join hints</span></div>
+          <div class="plane"><b>Execution plane</b><span>Query engine · Iceberg catalog · write allow-list and confirm · read and mutation audit</span></div>
+        </div>
+        <div>
+          <div class="card">
+            <h3>The boundary that keeps it honest</h3>
+            <p style="margin:0">
+              RAG carries <b>semantics and discovery</b>: names, comments, glossary, join candidates, capped enums.
+              The engine and OTF carry <b>truth, pruning, and commits</b>. Row data never goes into the index.
+            </p>
+          </div>
+          <div class="card">
+            <h3>Write protocol</h3>
+            <ul style="margin-bottom:0">
+              <li>Propose a diff in words plus <code>UPDATE</code> / <code>MERGE</code></li>
+              <li>Show the affected rows with a <code>SELECT</code> first</li>
+              <li>User confirms explicitly</li>
+              <li>Enforce owner allow-list and a keyed predicate — never an unbounded update</li>
+              <li>Audit SQL, row count, and before/after Iceberg snapshot ids</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="footer"><span>Four planes</span><span>4 / 7</span></div>
+    </section>
+
+    <!-- 5 -->
+    <section class="slide">
+      <div class="eyebrow">Scenario S3 · enterprise · retail</div>
+      <h2>Merchandising: margin &amp; markdown effectiveness</h2>
+      <div class="chips">
+        <span class="chip">fact_sales_line — order-line grain</span>
+        <span class="chip dim">dim_product_scd2</span>
+        <span class="chip dim">dim_store</span>
+        <span class="chip dim">dim_date — fiscal calendar</span>
+        <span class="chip">fact_inventory_snapshot — semi-additive</span>
+        <span class="chip dim">dim_promotion</span>
+      </div>
+      <div class="cols-38">
+        <div class="card">
+          <h3>The conversation</h3>
+          <table>
+            <tr><td class="turn">1</td><td>“Which categories are hurting margin this quarter?” → clarify fiscal vs calendar, banner scope, returns in or out</td></tr>
+            <tr><td class="turn">2</td><td>“Fiscal Q3, EU banners, no returns” → join <code>fiscal_period</code> and region, filter returns, keep the <code>order_ts</code> partition predicate</td></tr>
+            <tr><td class="turn">3</td><td>“Split by promo mechanic, show weeks of supply” → <b>average</b> the snapshot measure, never sum it</td></tr>
+            <tr><td class="turn">4</td><td>“Same-store, versus last year” → stores open in both periods, aligned on fiscal week</td></tr>
+            <tr><td class="turn">5</td><td>“Approve the Winter Clearance markdown” → preview row, confirm, keyed <code>UPDATE</code> draft → approved</td></tr>
+          </table>
+        </div>
+        <div>
+          <div class="card">
+            <h3>What it tests</h3>
+            <ul style="margin-bottom:0">
+              <li>Point-in-time SCD2 joins on <code>effective_from</code>/<code>effective_to</code> — not <code>is_current</code> for history</li>
+              <li>Semi-additive inventory and fan-out avoidance across mismatched grains</li>
+              <li>Fiscal calendar discipline before any period comparison</li>
+              <li>Owner glossary for margin and comparable-store definitions</li>
+            </ul>
+          </div>
+          <div class="callout warn">
+            Failure modes this catches: summing on-hand quantity across days, restating history with today’s
+            product attributes, and full scans with no time predicate.
+          </div>
+        </div>
+      </div>
+      <div class="footer"><span>Scenario S3 — retail merchandising</span><span>5 / 7</span></div>
+    </section>
+
+    <!-- 6 -->
+    <section class="slide">
+      <div class="eyebrow">Scenario S7 · enterprise · data engineering</div>
+      <h2>Warehouse ops: “can I trust this table right now?”</h2>
+      <div class="chips">
+        <span class="chip">pipeline_run</span>
+        <span class="chip dim">table_freshness_sla</span>
+        <span class="chip">dq_check_result</span>
+        <span class="chip dim">dq_exception</span>
+        <span class="chip">table_lineage_edge</span>
+      </div>
+      <div class="cols-38">
+        <div class="card">
+          <h3>The conversation</h3>
+          <table>
+            <tr><td class="turn">1</td><td>“Is the sales mart safe to report on?” → latest <b>committed</b> run against <code>max_lag_minutes</code>, plus failing blocking checks</td></tr>
+            <tr><td class="turn">2</td><td>“It’s 40 minutes late — what’s upstream?” → walk lineage up, name the failed parent, not the symptom</td></tr>
+            <tr><td class="turn">3</td><td>“Which P0 tables missed SLA this week, and what did reruns cost?” → breaches by criticality, summed cost</td></tr>
+            <tr><td class="turn">4</td><td>“Waive that warning until Friday” → preview, confirm, keyed update with <b>an expiry</b>; refuse blocking checks unless owner</td></tr>
+            <tr><td class="turn">5</td><td>“Kick off a backfill” → the agent flags the request; the orchestrator runs it</td></tr>
+          </table>
+        </div>
+        <div>
+          <div class="card">
+            <h3>Why this one earns its place</h3>
+            <ul style="margin-bottom:0">
+              <li>It is the question every analyst asks before any other</li>
+              <li>The write is small, auditable, and always expires</li>
+              <li>Lineage turns a symptom into a root cause</li>
+              <li><code>iceberg_snapshot_id</code> makes the answer reproducible tomorrow</li>
+            </ul>
+          </div>
+          <div class="callout warn">
+            Hard limits: no waiving a blocking check without owner identity, no status update without an
+            <code>exception_id</code>, and a run that succeeded with zero rows is a suspect, not a pass.
+          </div>
+        </div>
+      </div>
+      <div class="footer"><span>Scenario S7 — warehouse operations</span><span>6 / 7</span></div>
+    </section>
+
+    <!-- 7 -->
+    <section class="slide">
+      <div class="eyebrow">Path forward</div>
+      <h2>MVP, evidence, and what is still open</h2>
+      <div class="cols">
+        <div>
+          <div class="card">
+            <h3>MVP path</h3>
+            <ul style="margin-bottom:0">
+              <li>Iceberg plus DuckDB or Spark, with a Postgres control plane</li>
+              <li>Hybrid RAG: cold catalog index, warm session pack</li>
+              <li>S1–S7 as the eval suite — four personal, three enterprise</li>
+              <li>Solid read path first, then confirm-gated writes on two or three allow-listed columns</li>
+            </ul>
+          </div>
+          <div class="card">
+            <h3>How we know it works</h3>
+            <ul style="margin-bottom:0">
+              <li>SQL validity and correct time windows</li>
+              <li>One high-leverage clarification, not five weak ones</li>
+              <li>Write confirm accept rate, and <b>zero</b> unbounded updates</li>
+              <li>Scenarios run under <code>tenant_id = personal</code> with no code forks</li>
+            </ul>
+          </div>
+        </div>
+        <div>
+          <div class="card">
+            <h3>Open for v1.1</h3>
+            <ul style="margin-bottom:0">
+              <li>How long Iceberg-only before Delta or Hudi</li>
+              <li>Which columns are write-allow-listed in the demo dataset</li>
+              <li>Soft-delete versus hard update for state changes</li>
+              <li>MinIO locally versus a cloud bucket</li>
+              <li>Whether banking (S5) stays strictly read-only</li>
+            </ul>
+          </div>
+          <div class="callout">
+            <b>v1.0 is frozen.</b> Corrections only; scope changes go to the v1.1 backlog in
+            <code>CHANGELOG.md</code>. Implementation starts against this baseline.
+          </div>
+        </div>
+      </div>
+      <div class="footer"><span>Path forward</span><span>7 / 7</span></div>
+    </section>
+
+  </div>
+</div>
+<div id="hint">← → or space to navigate · F fullscreen · P print to PDF</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const stage = document.getElementById('stage');
+  const progress = document.getElementById('progress');
+  let index = 0;
+
+  function show(next) {
+    index = Math.max(0, Math.min(slides.length - 1, next));
+    slides.forEach((s, i) => s.classList.toggle('active', i === index));
+    progress.style.width = ((index + 1) / slides.length * 100) + '%';
+    location.hash = index + 1;
+  }
+
+  function fit() {
+    const pad = 40;
+    const scale = Math.min(
+      (window.innerWidth - pad) / stage.offsetWidth,
+      (window.innerHeight - pad) / stage.offsetHeight
+    );
+    stage.style.transform = 'scale(' + scale + ')';
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') { show(index + 1); e.preventDefault(); }
+    else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { show(index - 1); e.preventDefault(); }
+    else if (e.key === 'Home') show(0);
+    else if (e.key === 'End') show(slides.length - 1);
+    else if (e.key === 'f' || e.key === 'F') {
+      document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    }
+    else if (e.key === 'p' || e.key === 'P') window.print();
+  });
+
+  document.addEventListener('click', (e) => {
+    show(e.clientX < window.innerWidth / 3 ? index - 1 : index + 1);
+  });
+
+  window.addEventListener('resize', fit);
+  fit();
+  show(parseInt(location.hash.slice(1), 10) - 1 || 0);
+</script>
+</body>
+</html>

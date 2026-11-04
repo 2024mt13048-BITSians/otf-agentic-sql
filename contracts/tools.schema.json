@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "AgentToolSchemas",
+  "description": "Placeholder — tool JSON schemas land in Phase 5 (see LLD).",
+  "type": "object",
+  "properties": {}
+}

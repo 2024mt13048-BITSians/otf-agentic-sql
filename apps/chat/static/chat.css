@@ -1,0 +1,105 @@
+:root {
+  --bg: #0f1419;
+  --panel: #1a222c;
+  --text: #e7ecf1;
+  --muted: #8b9aab;
+  --accent: #3d9a6a;
+  --warn: #c45c26;
+  --line: #2a3542;
+  font-family: "IBM Plex Sans", "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: radial-gradient(1200px 600px at 10% -10%, #1c2a24, var(--bg));
+  color: var(--text);
+  min-height: 100vh;
+}
+header {
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+header h1 { margin: 0; font-size: 1.35rem; letter-spacing: 0.02em; }
+.sub { margin: 0; color: var(--muted); flex: 1; }
+.pill {
+  font-size: 0.75rem;
+  padding: 0.35rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+.pill.ok { border-color: var(--accent); color: #9fdfb8; }
+.pill.bad { border-color: var(--warn); color: #f0b090; }
+main {
+  display: grid;
+  grid-template-columns: 280px 1fr;
+  min-height: calc(100vh - 72px);
+}
+aside {
+  border-right: 1px solid var(--line);
+  padding: 1rem;
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+}
+aside h2 { font-size: 0.85rem; color: var(--muted); text-transform: uppercase; }
+aside pre {
+  background: #0c1116;
+  padding: 0.75rem;
+  border-radius: 8px;
+  overflow: auto;
+  font-size: 0.75rem;
+}
+.thread {
+  display: flex;
+  flex-direction: column;
+  padding: 1rem 1.25rem 1.25rem;
+}
+#messages {
+  flex: 1;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  padding-bottom: 1rem;
+}
+.msg {
+  max-width: 52rem;
+  padding: 0.75rem 1rem;
+  border-radius: 10px;
+  white-space: pre-wrap;
+  line-height: 1.4;
+  font-size: 0.95rem;
+}
+.msg.user { align-self: flex-end; background: #243447; }
+.msg.assistant { background: var(--panel); border: 1px solid var(--line); }
+.msg.system { color: var(--muted); font-size: 0.8rem; }
+#chat-form {
+  display: flex;
+  gap: 0.5rem;
+}
+#chat-input {
+  flex: 1;
+  padding: 0.85rem 1rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: #0c1116;
+  color: var(--text);
+}
+button {
+  background: var(--accent);
+  color: #04140c;
+  border: 0;
+  border-radius: 10px;
+  padding: 0.85rem 1.1rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.hidden { display: none; }
+#confirm-box button { background: var(--warn); color: #fff; margin-top: 0.5rem; width: 100%; }
+@media (max-width: 800px) {
+  main { grid-template-columns: 1fr; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); }
+}
