@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "otf-agentic-sql"
-version = "0.0.0"
-description = "Enterprise retail conversational SQL POC on Iceberg/OTF metadata"
+version = "1.1.1"
+description = "Conversational SQL agent over an Iceberg retail mart: local LLM, server-side SQL policy, confirm-gated writes with snapshot undo"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

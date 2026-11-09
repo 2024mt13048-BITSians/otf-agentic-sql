@@ -250,9 +250,56 @@ _REGION_WORDS = re.compile(
 )
 _REGION_VAGUE = frozenset({"my", "our", "this", "that", "the", "a", "one", "some"})
 _REGION_NOT_FILTER = frozenset(
-    {"by", "per", "each", "every", "which", "what", "all", "any", "same", "other", "and", "or"}
+    {"by", "per", "each", "every", "which", "what", "all", "any", "same", "other", "and", "or",
+     "store", "warehouse"}
 )
+_STORE_REGION = re.compile(r"\bstore\s+regions?\b")
 AMBIGUOUS = "?"
+# Asks the template (one metric, one grouping, one quarter) cannot express; the model writes SQL.
+_BEYOND_TEMPLATE: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("ranking", re.compile(r"\b(top|bottom)\s+\d+\b|\b(highest|lowest|most|least|best|worst|rank\w*)\b")),
+    ("comparison", re.compile(
+        r"%\s*change|\bpercent change\b|\bchange\b|\bgrowth\b|\bvs\.?\b|\bversus\b|\bcompared?\b|\byoy\b"
+        r"|\byear over year\b|\bside by side\b|\bdifference\b|\bminus\b|\bshare\b")),
+    ("other measure", re.compile(
+        r"\bunits?\b|\bquantity\b|\bqty\b|\bhow many\b|\bnumber of\b|\bcount\b|\bdistinct\b"
+        r"|\baverage\b|\bavg\b|\bcost\b|\bdiscount\b|\bnet sales\b")),
+    ("time grain", re.compile(
+        r"\b(monthly|weekly|daily|month|week|day|days)\b|\beach (fiscal )?(year|quarter)\b"
+        r"|\bby (fiscal )?(year|quarter)\b|\bper year\b|\d{4}-\d{2}-\d{2}"
+        r"|\b(january|february|march|april|may|june|july|august|september|october|november|december)\b")),
+    ("other subject", re.compile(
+        r"\bchannel|\bweb\b|\bonline\b|\bcustomer|\bsegment|\bpromo|\bmarkdown|\bholiday|\binventory"
+        r"|\bon[\s-]hand\b|\bsupply\b|\bwarehouse|\bitems\b|\bskus?\b|\bopen(ed)?\b"
+        r"|\breturn (rate|amount|qty|quantity|units|tickets)\b|\breturned\b|\btotal returns\b|\breturns by\b")),
+)
+
+
+_EXPLICIT_PERIOD = re.compile(
+    r"\b(?:19|20)\d{2}\b|\b(?:each|every|all|per)\s+(?:fiscal\s+)?(?:years?|quarters?)\b"
+    r"|\bin the data\b|\ball[- ]time\b"
+)
+
+
+def _item_values() -> frozenset[str]:
+    """Category and brand names: the template cannot filter on them (only on region)."""
+    values: set[str] = set()
+    for col in ("category", "brand"):
+        try:
+            rows = execute_read(f"SELECT DISTINCT {col} FROM {MART_SCHEMA}.dim_item").rows
+        except PolicyDenied:
+            continue
+        values.update(str(r[0]).lower() for r in rows if r[0])
+    return frozenset(values)
+
+
+def beyond_template(text: str) -> str | None:
+    """Why the margin/sales template cannot answer `text` (None when it can)."""
+    lower = text.lower()
+    why = next((why for why, pattern in _BEYOND_TEMPLATE if pattern.search(lower)), None)
+    if why is None and any(re.search(rf"\b{re.escape(v)}\b", lower) for v in _item_values()):
+        why = "an item filter"
+    return why
 
 
 def _region_filter(text: str) -> tuple[str | None, tuple[int, int] | None]:
@@ -283,7 +330,7 @@ def _group_slot(text: str) -> str | None:
 
 def parse_slots(intent: str) -> dict[str, Any]:
     """Slots stated in this utterance only (merged over the session's slots by the caller)."""
-    text = intent.lower()
+    text = _STORE_REGION.sub("region", intent.lower())
     slots: dict[str, Any] = {}
     if "margin" in text:
         slots["metric"] = "margin"
@@ -401,21 +448,43 @@ def _period_questions(slots: dict[str, Any]) -> list[dict[str, Any]]:
     return questions
 
 
+_WRITE_IT = "write the SELECT yourself and pass it as `sql` (schema-qualified mart.<table>)"
+
+
 def _propose_sql(args: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
     intent = args.get("intent") or ""
+    user_text = ctx.get("user_text") or ""
     model_sql = (args.get("sql") or "").strip()
     try:
         if model_sql:
             sql = _validated(model_sql)
             return {"sql": sql, "notes": ["model-supplied SQL; policy + catalog schema validated"]}
 
-        stated = parse_slots(intent)
+        # The user's own words count too: models often drop the period or the ask from `intent`.
+        asked = f"{user_text}\n{intent}"
+        beyond = beyond_template(asked)
+        if beyond:
+            ask_first = "" if _EXPLICIT_PERIOD.search(asked) else (
+                "; the user named no year or date — if the answer depends on a period or as-of date, "
+                "call ask_user for it first"
+            )
+            return _error(
+                "UNSUPPORTED_INTENT",
+                f"the template covers margin or sales by one grouping in one quarter; this question "
+                f"needs {beyond}: {_WRITE_IT}{ask_first}",
+            )
+        stated = {**parse_slots(intent), **parse_slots(user_text)}
         prior = (ctx.get("working_set") or {}).get("slots") or {}
         refinement: list[str] = []
-        if _SAME_STORE.search(intent.lower()) or (not stated and not _complete(prior)):
+        if _SAME_STORE.search(asked.lower()) or (not stated and not _complete(prior)):
             return _error(
                 "UNSUPPORTED_INTENT",
                 "no template matches; pass a SELECT as `sql` to validate it against the catalog",
+            )
+        if "year" in stated and "quarter" not in stated:
+            return _error(
+                "UNSUPPORTED_INTENT",
+                f"the template covers one quarter and this question names a whole year: {_WRITE_IT}",
             )
         if not stated:
             refinement = ["kept the previous question's metric, period and grouping"]

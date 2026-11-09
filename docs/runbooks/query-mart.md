@@ -1,9 +1,9 @@
-# Query the seeded mart (Phase 1–3)
+# Query the seeded mart without the agent
 
 **Prereqs:** Compose up (`make compose-up`), mart seeded (`make seed`), control migrated (`make migrate && make seed-control`), venv deps installed.
 
 ```bash
-cd /home/venkata.jinka/sdlc/otf-agentic-sql
+# from the repository root
 set -a && source .env.example && set +a
 ```
 
@@ -32,7 +32,7 @@ CSV:
 .venv/bin/python scripts/query_mart.py --scenario e1 --csv
 ```
 
-Scenario scripts live in `eval/golden/` and match `scenarios/enterprise-retail-e1-e8.md`.
+Scenario scripts live in `eval/golden/` and match [the E1–E8 scenarios](../scenarios/e1-e8.md).
 
 ## 3. Ad-hoc SELECT
 
@@ -91,6 +91,7 @@ make migrate
 make seed-control
 ```
 
-Note: official DuckDB `tpcds` extension could not be downloaded on this network (HTTP 403/reset).
-`make seed-sf1` uses an **SF1-scale synthetic mart** with TPC-DS SF1 order-of-magnitude volumes
-(`fact_store_sales` ≈ 2.88M).
+`make seed-sf1` first tries TPC-DS `dsdgen` through the DuckDB `tpcds` extension (from
+`.duckdb_extensions/` or the extension repository). If the extension is unavailable it builds the
+**SF1-scale synthetic mart** with TPC-DS SF1 order-of-magnitude volumes (`fact_store_sales` ≈ 2.88M);
+all published results use this synthetic mart.

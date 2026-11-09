@@ -365,6 +365,9 @@ class OllamaAdapter:
         }
         if tools:
             payload["tools"] = tools
+        # Reasoning models only (e.g. gpt-oss: low|medium|high); others may reject the field.
+        if effort := os.environ.get("LLM_REASONING_EFFORT"):
+            payload["reasoning_effort"] = effort
         try:
             with httpx.Client(timeout=float(os.environ.get("LLM_TIMEOUT_SEC", "180"))) as client:
                 r = client.post(f"{base_url()}/chat/completions", json=payload)

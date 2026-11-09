@@ -1,6 +1,6 @@
-# Local stack: Postgres 16 + pgvector, MinIO (S3 for Iceberg).
-# Ollama runs on the host — not in this compose file.
-# API / chat services are added in later phases; keep UVICORN_WORKERS=1 then.
+# Local stack: Postgres 16 + pgvector (control plane), MinIO (S3 for Iceberg).
+# Ollama and the API run on the host (`make api`, UVICORN_WORKERS=1).
+# Ports are published on 127.0.0.1 only; the dev credentials must not face a network.
 
 name: otf-agentic-sql
 
@@ -13,7 +13,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-otf_dev_change_me}
       POSTGRES_DB: ${POSTGRES_DB:-otf_control}
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - otf_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -32,8 +32,8 @@ services:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:-minioadmin}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin_change_me}
     ports:
-      - "${MINIO_API_PORT:-9000}:9000"
-      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+      - "127.0.0.1:${MINIO_API_PORT:-9000}:9000"
+      - "127.0.0.1:${MINIO_CONSOLE_PORT:-9001}:9001"
     volumes:
       - otf_minio:/data
     healthcheck:

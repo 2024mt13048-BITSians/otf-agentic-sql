@@ -1,14 +1,14 @@
 # otf-agentic-sql — local developer targets
-# Spec: sdlc-context/plans/otf-agentic-sql/plan.md (Phase 0+)
+# Design: docs/design/LLD.md · Plan: docs/plan.md
 
 COMPOSE := docker compose -f deploy/compose.yaml --env-file .env.example
 PYTHON  := $(shell if [ -x .venv/bin/python ]; then echo .venv/bin/python; else echo python3; fi)
 PYTEST  := $(PYTHON) -m pytest
 
-.PHONY: help lint test compose-config compose-up compose-down migrate seed seed-sf1 seed-control embed api eval-mock eval-local ollama-check query golden-fingerprints golden-check doctor demo-reset
+.PHONY: help lint test compose-config compose-up compose-down migrate seed seed-sf1 seed-control embed api eval-mock eval-local eval-suite ollama-check query golden-fingerprints golden-check doctor demo-reset
 
 help:
-	@echo "Targets: lint test compose-config compose-up compose-down migrate seed seed-sf1 seed-control embed api eval-mock eval-local ollama-check query golden-fingerprints golden-check doctor demo-reset"
+	@echo "Targets: lint test compose-config compose-up compose-down migrate seed seed-sf1 seed-control embed api eval-mock eval-local eval-suite ollama-check query golden-fingerprints golden-check doctor demo-reset"
 
 lint:
 	$(PYTHON) -m compileall -q apps services warehouse eval contracts tests
@@ -36,7 +36,6 @@ seed-control:
 	$(PYTHON) -m services.control_store.seed_control
 	@echo "seed-control: glossary + allow_list"
 
-# Phase 1+
 seed:
 	TPC_DS_TINY=1 $(PYTHON) -m warehouse.seed
 	@echo "seed: TINY mart on MinIO Iceberg"
@@ -56,7 +55,6 @@ golden-fingerprints:
 golden-check:
 	$(PYTHON) -m eval.fingerprint --check
 
-# Phase 4+
 embed:
 	$(PYTHON) -m services.semantic.index
 	@echo "embed: semantic_chunks rebuilt"
@@ -64,13 +62,18 @@ embed:
 api:
 	UVICORN_WORKERS=1 $(PYTHON) -m services.control_api.main
 
-# Phase 5+
+# Merge gate: scripted MockLlm, no model needed
 eval-mock:
 	MOCK_LLM=1 LLM_PROVIDER=mock $(PYTHON) -m eval.run_eval_mock
 	@echo "eval-mock: OK"
-# Phase 6b — live Ollama matrix (slow on CPU); report under eval/reports/
+
+# Live Ollama, slow on CPU; reports under eval/reports/. E1–E8 conversations:
 eval-local:
 	$(PYTHON) -m eval.run_eval_local $(ARGS)
+
+# Live Ollama, S100 single-turn suite (resumable; ARGS="--compare a.jsonl b.jsonl" for a side-by-side):
+eval-suite:
+	$(PYTHON) -m eval.run_suite_local $(ARGS)
 
 doctor:
 	$(PYTHON) scripts/doctor.py

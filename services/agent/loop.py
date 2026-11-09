@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
+import threading
 import time
 import uuid
 from typing import Any, Iterator
@@ -18,6 +20,7 @@ from services.catalog.iceberg_catalog import current_version, schema_map
 from services.control_store import repo
 from services.control_store.db import connect
 from services.observability import metrics
+from services.semantic.sanitize import sanitize
 
 _TOOL_STAGE = {"search_semantics": "semantics", "execute_read": "execute", "explain_sql": "execute"}
 
@@ -25,9 +28,11 @@ SYSTEM = (
     "You are a retail analytics assistant on an Iceberg mart (tables mart.fact_store_sales, "
     "mart.fact_store_returns, mart.fact_inventory, mart.dim_date, mart.dim_store, mart.dim_item, "
     "mart.dim_customer, mart.dim_promotion, mart.dim_warehouse). "
-    "Start each new question with search_semantics: the owner glossary defines metrics such as "
-    "margin, same-store, weeks of supply and markdown — use those definitions, never invent them. "
-    "Never invent columns; use describe_table when unsure. "
+    "The owner glossary below defines business terms (sales, margin, same-store, return rate, "
+    "promo lift, weeks of supply, new customer, …) — apply those definitions exactly and never "
+    "invent your own; search_semantics finds more catalog detail. "
+    "Never invent columns or values: filter on the sample values listed with each column, and use "
+    "describe_table when unsure. "
     "If a period, as-of date or promotion is missing, call ask_user once, then continue. "
     "For SELECTs call propose_sql, then execute_read with the SQL it returns. Omit `sql` only "
     "for margin or sales by category|class|brand|region|store in one fiscal/calendar quarter; "
@@ -42,11 +47,69 @@ SYSTEM = (
 )
 
 
-def _system_prompt() -> str:
+_VALUE_CAP = 12
+_NOT_SAMPLED = re.compile(r"name|email|phone|address|birth|ssn", re.IGNORECASE)
+_VALUES: dict[str, dict[str, list[str]]] = {}
+_VALUES_LOCK = threading.Lock()
+
+
+def _glossary_inline_max() -> int:
+    return int(os.environ.get("GLOSSARY_INLINE_MAX", "30"))
+
+
+def _sample_values(version: str) -> dict[str, list[str]]:
+    """Distinct values of low-cardinality string columns (≤ _VALUE_CAP), cached per catalog version."""
+    with _VALUES_LOCK:
+        if version in _VALUES:
+            return _VALUES[version]
+    from services.execution.duckdb_exec import execute_read
+
+    found: dict[str, list[str]] = {}
+    for table, cols in schema_map("mart").items():
+        for col, typ in cols.items():
+            if "str" not in typ.lower() or _NOT_SAMPLED.search(col):
+                continue
+            rows = execute_read(
+                f"SELECT DISTINCT {col} FROM mart.{table} WHERE {col} IS NOT NULL "
+                f"ORDER BY 1 LIMIT {_VALUE_CAP + 1}"
+            ).rows
+            if len(rows) <= _VALUE_CAP:
+                found[f"{table}.{col}"] = [sanitize(str(r[0]))[:40] for r in rows]
+    with _VALUES_LOCK:
+        _VALUES[version] = found
+    return found
+
+
+def _glossary_lines(tenant_id: str, query: str) -> list[str]:
+    """Whole owner glossary while it is small; otherwise the terms retrieved for this question."""
+    with connect() as conn:
+        terms = repo.list_glossary(conn, tenant_id)
+    if len(terms) > _glossary_inline_max():
+        from services.semantic.index import search_semantics
+
+        refs = {
+            h["ref"] for h in search_semantics(query, tenant_id=tenant_id, k=8) if h["kind"] == "glossary"
+        }
+        terms = [t for t in terms if t["term_id"] in refs]
+    return [sanitize(f"- {t['term']} ({t['term_id']}): {t['definition']}") for t in terms]
+
+
+def _system_prompt(tenant_id: str = "demo", query: str = "", version: str | None = None) -> str:
+    values = _sample_values(version) if version else {}
+
+    def column(table: str, col: str) -> str:
+        sample = values.get(f"{table}.{col}")
+        return f"{col} [{'|'.join(sample)}]" if sample else col
+
     tables = "; ".join(
-        f"mart.{name}({', '.join(cols)})" for name, cols in sorted(schema_map("mart").items())
+        f"mart.{name}({', '.join(column(name, c) for c in cols)})"
+        for name, cols in sorted(schema_map("mart").items())
     )
-    return f"{SYSTEM}\nColumns: {tables}."
+    prompt = f"{SYSTEM}\nColumns (all values in brackets): {tables}."
+    glossary = _glossary_lines(tenant_id, query)
+    if glossary:
+        prompt += "\nOwner glossary (authoritative):\n" + "\n".join(glossary)
+    return prompt
 
 
 def _max_rounds() -> int:
@@ -270,6 +333,7 @@ def _run_turn(
         "session_id": session_id,
         "principal": session.get("user_id"),
         "working_set": working_set,
+        "user_text": user_text,
     }
 
     def save(message: tuple[str, dict[str, Any]] | None = None) -> None:
@@ -280,7 +344,8 @@ def _run_turn(
                 )
             repo.update_working_set(conn, session_id, ctx["working_set"])
 
-    messages: list[dict[str, Any]] = [{"role": "system", "content": _system_prompt()}, *_replay(history)]
+    system = _system_prompt(tenant_id, user_text, version)
+    messages: list[dict[str, Any]] = [{"role": "system", "content": system}, *_replay(history)]
     if messages[-1].get("role") != "user":
         messages.append({"role": "user", "content": user_text})
 

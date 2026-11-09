@@ -1,37 +1,12 @@
-# Local LLM runbook (Ollama on host)
+# Local LLM runbook (Ollama on the host)
 
-**POC lock:** `LLM_PROVIDER=ollama` only. Do not put model weights inside the MinIO/Postgres Compose network.
+The agent talks to Ollama's OpenAI-compatible API (`LLM_PROVIDER=ollama`). Ollama runs on the host, not inside the Compose network, so it can use the host's CPU/GPU and memory directly. There is no cloud fallback.
 
-## 0. Host prerequisites (this machine)
+## 1. Install Ollama
 
-| Need | Status / action |
-|------|-----------------|
-| Docker Compose plugin | User install: `~/.docker/cli-plugins/docker-compose` (v2). Then `docker compose version` works. |
-| Docker daemon access | Your user must be in the `docker` group. One-time (needs your password): `sudo usermod -aG docker $USER` then **log out/in**. Until then `make compose-up` fails with permission denied on `/var/run/docker.sock`. |
-| Ollama | User install under `~/.local` (no root). `PATH` + `LD_LIBRARY_PATH` added to `~/.bashrc`. |
+**System install (needs sudo):** see <https://ollama.com/download>.
 
-Start Ollama (if not already running):
-
-```bash
-export PATH="$HOME/.local/bin:$PATH"
-export LD_LIBRARY_PATH="$HOME/.local/lib/ollama${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_KEEP_ALIVE=60m ollama serve   # leave running in a terminal
-```
-
-`OLLAMA_CONTEXT_LENGTH=16384` matters: on a CPU-only host Ollama defaults to a 4096-token
-context, and the tool schemas plus replayed tool history overflow it silently (the model then
-loses the start of the conversation). `OLLAMA_KEEP_ALIVE=60m` keeps the 30B model loaded
-between demo turns. CPU-only, expect ~40 prompt tokens/s — one agent turn is 1–3 minutes; set
-`LLM_TIMEOUT_SEC` (default 180) higher if a single model call times out. Run the API with
-`MAX_TOOL_ROUNDS=10` for the live model: it often spends two or three rounds on
-`describe_table` and fixing its SQL, and the default of 6 then ends the turn with
-`MAX_ROUNDS` (`make eval-local` sets 10).
-
-## 1. Install Ollama (host)
-
-**Preferred (official, needs sudo):** https://ollama.com/download  
-
-**User-space (no sudo) — used on this host:**
+**User-space install (no sudo):**
 
 ```bash
 curl -fsSL -o /tmp/ollama-linux-amd64.tar.zst \
@@ -42,73 +17,68 @@ export PATH="$HOME/.local/bin:$PATH"
 export LD_LIBRARY_PATH="$HOME/.local/lib/ollama${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 ```
 
-Confirm the daemon listens on `11434`:
+## 2. Start the daemon
 
 ```bash
-curl -s http://127.0.0.1:11434/v1/models | head
+OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_KEEP_ALIVE=60m ollama serve   # leave running
 ```
 
-## 2. Pull models
+- `OLLAMA_CONTEXT_LENGTH=16384` is **required**. On CPU-only hosts Ollama defaults to 4096 tokens; the tool schemas, the system prompt (schema, sample values, glossary) and the replayed tool history overflow it silently, and the model loses the start of the conversation.
+- `OLLAMA_KEEP_ALIVE=60m` keeps the model loaded between turns (the first call loads ~18 GB of weights).
+- Optional: `OLLAMA_NUM_PARALLEL=1` so DuckDB and the model do not run out of memory together.
 
-Default (24–32 GB RAM class — this host has ~31 GiB):
+## 3. Pull models
+
+| Host | Chat model | Notes |
+|------|------------|-------|
+| 24–32 GB RAM (default) | `qwen3-coder:30b` | Mixture-of-experts; reliable tool calls; ~115 s per question on CPU (final S100 70/100) |
+| Same, accuracy first | `gpt-oss:20b` with `LLM_REASONING_EFFORT=medium` | Better SQL (final S100 91 vs 70/100), ~3× slower (~330 s per question), occasional unparseable tool calls |
+| ~16 GB RAM | `qwen2.5-coder:7b` | Fits; weaker warehouse SQL (not evaluated) |
 
 ```bash
 ollama pull qwen3-coder:30b
-ollama pull nomic-embed-text
+ollama pull nomic-embed-text      # embeddings, always needed
+ollama pull gpt-oss:20b           # optional alternative
 ```
 
-Constrained laptop (≈16 GB RAM):
+Only one 20–30B model fits in 32 GB at a time: `ollama stop <model>` before switching. To use the alternative:
 
 ```bash
-ollama pull qwen2.5-coder:7b
-ollama pull nomic-embed-text
+LLM_MODEL=gpt-oss:20b LLM_REASONING_EFFORT=medium make eval-local   # low|medium|high; leave unset for qwen
 ```
 
-Then set in `.env`:
+## 4. Settings for live runs
+
+| Variable | Live value | Why |
+|----------|------------|-----|
+| `MAX_TOOL_ROUNDS` | `10` | Live models spend rounds on `describe_table` and fixing SQL; 6 (mock default) ends turns with `MAX_ROUNDS` |
+| `LLM_TIMEOUT_SEC` | `600` | One CPU completion can exceed the 180 s default |
+| `LLM_REASONING_EFFORT` | unset (qwen) / `medium` (gpt-oss) | Sent only when set |
+
+`make eval-local` and `make eval-suite` set the first two themselves.
+
+## 5. Verify
 
 ```bash
-LLM_MODEL=qwen2.5-coder:7b
+make ollama-check    # /v1/models reachable
+make doctor          # Postgres, MinIO, mart, goldens, index, Ollama tags, embedding dimension
+make eval-local      # E1–E8 on the live model → eval/reports/eval-local-<time>.md (about 1 hour on CPU)
 ```
 
-## 3. Verify
-
-```bash
-make ollama-check
-curl -s http://127.0.0.1:11434/v1/models
-make doctor          # full readiness: Postgres, MinIO, mart, goldens, index, Ollama tags + embedding dim
-make eval-local      # E1–E8 against the live model → eval/reports/eval-local-<time>.md (slow on CPU)
-```
-
-Both the chat tag and `nomic-embed-text` should appear. Optional: `OLLAMA_NUM_PARALLEL=1` so DuckDB and the model do not OOM together.
-
-## 4. URLs for the app
+## 6. URLs
 
 | Where the API runs | `LLM_BASE_URL` |
 |--------------------|----------------|
-| On the host (dev) | `http://127.0.0.1:11434/v1` |
-| Inside Docker Compose | `http://host.docker.internal:11434/v1` |
+| On the host (default) | `http://127.0.0.1:11434/v1` |
+| In a container | `http://host.docker.internal:11434/v1` (on Linux add `extra_hosts: ["host.docker.internal:host-gateway"]`) |
 
-On Linux Compose, add to the future API service:
+## 7. Failure modes
 
-```yaml
-extra_hosts:
-  - "host.docker.internal:host-gateway"
-```
-
-## 5. Failure modes
-
-- Ollama down → API may still start; `/health` must report not ok; turns fail closed (no silent cloud fallback).
-- Wrong model tag → pull again; tags are re-checked at implement time (ADR 0003).
-- Embedding model changed → rebuild semantic index (`make embed` in Phase 4).
-- Compose up permission denied → add user to `docker` group (see §0).
-
-## 6. Phase 0 checklist
-
-- [x] Docker Compose plugin available (`docker compose version`)
-- [ ] User in `docker` group → `make compose-up` works
-- [x] Ollama installed on host (`~/.local/bin/ollama`)
-- [x] Chat model pulled (`qwen3-coder:30b`)
-- [x] `nomic-embed-text` pulled
-- [x] `make ollama-check` passes with **both** models listed
-
-Compose (`make compose-up`) does **not** replace the Ollama step.
+| Symptom | Cause / fix |
+|---------|-------------|
+| `/v1/health` `ok: false`, turns end with `LLM_UNAVAILABLE` | Ollama down or model not pulled; start it / `ollama pull` |
+| Model forgets the question or ignores tools | Context too small: restart with `OLLAMA_CONTEXT_LENGTH=16384` |
+| `LLM_UNAVAILABLE` with "error parsing tool call" | `gpt-oss` put reasoning text in the tool-call JSON; retry the turn (an automatic retry is future work) |
+| Turn ends with `MAX_ROUNDS` | Set `MAX_TOOL_ROUNDS=10` |
+| Search returns nothing after changing `EMBEDDING_MODEL` | Rebuild the index: `make embed` |
+| `make compose-up` permission denied | Add your user to the `docker` group and log in again |

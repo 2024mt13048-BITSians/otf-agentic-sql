@@ -1,349 +1,208 @@
-# Agentic AI on Open Table Format (OTF) Metadata
+# otf-agentic-sql
 
-**Status:** 🔒 **v1.0 — FROZEN** (design baseline, 2026-08-19). Further changes land in a v1.1 / POC pack, not by silently rewriting this baseline.  
-**Created:** 2026-08-19  
-**Updated:** 2026-11-04 (pointer only — POC closed: [`plan.md`](sdlc-context/plans/otf-agentic-sql/plan.md), demo in [`docs/runbooks/demo-script.md`](docs/runbooks/demo-script.md))  
-**Working name:** Personal Lake Assistant (extensible to multi-tenant SaaS)
+**A conversational SQL agent over an Apache Iceberg retail data mart.** You ask a business question in plain English. The agent asks one clarifying question if it needs one, writes the SQL, runs it under a server-side policy, and answers from the real result. It can also change data (approve a draft promotion), but only after showing a preview and getting a human confirmation, and the change can be undone through Iceberg snapshots.
 
-**POC direction (manager-aligned, 2026-09-03):** enterprise retail mart + **E1–E8** — see [`scenarios/enterprise-retail-e1-e8.md`](scenarios/enterprise-retail-e1-e8.md), [`decisions/0004-enterprise-data-poc.md`](decisions/0004-enterprise-data-poc.md), HLD/LLD under `generated-docs/`. The S1–S7 scripts below remain the frozen archive.
+Everything runs on one machine: Iceberg tables on MinIO, DuckDB as the engine, Postgres + pgvector as the control plane, and a local LLM through Ollama. No cloud services or API keys are needed.
 
-Frozen contents: this README · `[scenarios/README.md](scenarios/README.md)` (S1–S7 archive) · `[decisions/0001-product-direction.md](decisions/0001-product-direction.md)` · `[decisions/0002-freeze-v1.md](decisions/0002-freeze-v1.md)` · `[slides/](slides/index.html)` (7-slide outline deck). See `[CHANGELOG.md](CHANGELOG.md)`.
+```text
+You:   Which categories are hurting margin this quarter?
+Agent: Fiscal or calendar quarter, and which year?          ← one clarification, not a guess
+You:   Fiscal Q3 2001, all banners
+Agent: Books has the lowest margin (≈33% vs ≈50% for the other categories).
+       SQL: SELECT i.category, (SUM(s.net_paid) - SUM(s.cost)) / NULLIF(SUM(s.net_paid), 0) …
+            WHERE d.fiscal_year = 2001 AND d.fiscal_quarter = 3 …   ← margin formula from the owner glossary
 
-## One-line thesis
-
-Use OTF metadata (Iceberg / Delta / Hudi) as a **permission-aware semantic grounding layer**, then let an agent **clarify intent → generate SQL → execute (read or controlled write) → explain results**, adapting behavior to the domain of the tables in the session.
-
----
-
-
-
-## Locked product decisions (v1)
-
-
-| Decision   | Choice                                                            | Implication                                                                                                |
-| ---------- | ----------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| Tenancy    | **Personal lake first**, architecture ready for multi-tenant SaaS | Single-user catalog + control DB now; tenant_id, RLS, per-tenant RAG indexes later                         |
-| Mutability | **Read-heavy + controlled writes**                                | SELECT by default; UPDATE/MERGE only after explicit user confirm on allow-listed columns                   |
-| Latency    | **Not a hard constraint** for personal v1                         | Prefer simple engines (DuckDB / Spark SQL); UX shows progress + note that SaaS can swap to Trino/StarRocks |
-| Glossary   | **Data owner** owns business glossary                             | Agent never invents metric definitions; owners publish synonyms/metrics into the semantic layer            |
-
-
-See also: `[decisions/0001-product-direction.md](decisions/0001-product-direction.md)`.
-
----
-
-
-
-## Problem you are solving
-
-Users do not want to know schemas. They want outcomes:
-
-1. **Lookup / filter** — “subscriptions expiring in ~2–3 weeks”
-2. **Cross-table planning** — “can I take leave for this hike given my work calendar?”
-3. **Guided decisions** — agent reminds them that meeting priority and active/passive participation matter
-4. **Safe updates** — “drop priority on that sync” / “mark Netflix as not interested — content isn’t worth it”
-5. **Warehouse-grade analytics** — “which categories are hurting margin this fiscal quarter?”, “what’s the 30-59 → 90+ roll rate?”, “is the sales mart safe to report on?” — where the hard part is grain, fiscal calendars, point-in-time dimensions, and freshness, not the SQL syntax
-
-OTF already solves “read the *right* data files.” The agent solves “ask the *right* question, produce the *right* SQL, and only mutate when the user clearly intends it.”
-
----
-
-
-
-## How OTF fits (correct mental model)
-
-OTF is **not** a database. It is a **table format + metadata protocol** on object storage (S3/ADLS/GCS):
-
-
-| Layer          | What it is                                           | Who uses it                                  |
-| -------------- | ---------------------------------------------------- | -------------------------------------------- |
-| Catalog        | Namespaces, table pointers, access control hooks     | Glue, Nessie, Polaris, Unity, Hive Metastore |
-| Table metadata | Schema, partitions, snapshots, stats, file manifests | Iceberg / Delta / Hudi                       |
-| Data files     | Parquet/ORC/Avro                                     | Query engines                                |
-| Query engine   | Parses SQL, plans with metadata pruning, executes    | Trino, Spark, DuckDB, Flink, StarRocks, …    |
-
-
-Your agent sits **above** catalog + metadata, and **calls** the query engine. It should almost never invent file paths or scan raw Parquet itself.
-
-### Metadata trees (why pruning works)
-
-- **Iceberg:** catalog → metadata JSON → manifest list → manifests (min/max stats) → data files  
-- **Delta:** `_delta_log` + checkpoints (stats in add actions)  
-- **Hudi:** timeline + metadata table / indexes (strong for upserts/CDC)
-
-**v1 format choice:** Iceberg (engine-agnostic). Delta/Hudi later via catalog abstraction or UniForm/XTable if needed.
-
----
-
-
-
-## Tenancy: personal now, SaaS-ready seams
-
-Design personal v1 with **hard boundaries** that become tenant walls later:
-
-```
-identity.user_id          →  later: (tenant_id, user_id)
-catalog.namespace         →  later: tenant-scoped namespaces
-rag.index_name            →  later: per-tenant vector collection
-control_db rows           →  later: tenant_id on every table + RLS
-query engine principal    →  later: per-tenant role / warehouse
-glossary.owner            →  already data-owner scoped; map to tenant data stewards
+You:   Approve the Winter Clearance markdown
+Agent: [preview] promo 17 · status draft → approved · UPDATE … WHERE promo_id = 17 AND status = 'draft'
+       [Confirm write]                                       ← nothing changes until you click
+You:   Undo that
+Agent: [restore preview] roll back to the snapshot before the write   [Confirm restore]
 ```
 
-**Do not** special-case “single user” in business logic. Treat v1 as `tenant_id = personal` with one user.
-
 ---
 
-
-
-## Proposed architecture (4 planes)
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Conversation plane  (chat UI, session, persona/skills)     │
-└────────────────────────────┬────────────────────────────────┘
-                             │
-┌────────────────────────────▼────────────────────────────────┐
-│  Agent plane                                                 │
-│  - Intent / domain router (lookup | planner | updater)       │
-│  - Clarifying questions                                      │
-│  - SQL generation + validation                               │
-│  - Tools: catalog, RAG, explain, execute_read, propose_write │
-└───────────┬───────────────────────────────┬─────────────────┘
-            │                               │
-┌───────────▼──────────────┐   ┌────────────▼─────────────────┐
-│  Semantic / RAG plane    │   │  Execution plane             │
-│  - Session table set     │   │  - Query engine (DuckDB/…)   │
-│  - Schema + comments     │   │  - OTF catalog (Iceberg)     │
-│  - Owner glossary        │   │  - Write allow-list + confirm│
-│  - Sample values (safe)  │   │  - Result / mutation audit   │
-│  - Join hints / metrics  │   └──────────────────────────────┘
-└──────────────────────────┘
-```
-
-**Key design choice:** RAG is for *semantics and discovery*; the query engine + OTF is for *truth, pruning, and commits*. Do not put row-level business data into RAG unless curated and tiny.
-
----
-
-
-
-## What belongs in RAG vs what does not
-
-
-
-### Put in RAG / semantic index
-
-
-| Asset                                     | Owner                | Why                                   |
-| ----------------------------------------- | -------------------- | ------------------------------------- |
-| Table/column names + types                | Catalog              | Ground SQL generation                 |
-| Column comments / descriptions            | Data owner           | “expiry_date means …”                 |
-| Partition keys + transform                | Catalog              | Prefer partition-friendly filters     |
-| PK / FK / join candidates                 | Data owner           | Multi-table planning                  |
-| Business glossary synonyms                | **Data owner**       | “sub” → `subscriptions`               |
-| Metric definitions                        | **Data owner**       | “margin of expiry” → date math        |
-| Allowed enums / sample distincts (capped) | Catalog + owner      | Disambiguate status codes             |
-| Write allow-list metadata                 | Data owner           | Which columns may be updated by agent |
-| Domain playbooks / skills                 | Product + owner tags | Planner vs subscription helper        |
-
-
-
-
-### Do **not** dump wholesale into RAG
-
-
-| Asset                              | Why                                       |
-| ---------------------------------- | ----------------------------------------- |
-| Full row data                      | Cost, privacy, staleness; use SQL instead |
-| Every file manifest / blob path    | Query engine’s job                        |
-| Historical snapshots of all tables | Noise; fetch on demand                    |
-| Secrets, tokens, PII samples       | Compliance risk                           |
-
-
-
-
-### Session scoping (hybrid)
-
-1. **Catalog index (cold):** table name, owner, tags, short description — always available.
-2. **Session graph (warm):** rich pack for tables in play (+ one-hop join neighbors).
-3. **On-demand deepen:** stats / samples only when ambiguity or SQL failure needs them.
-
----
-
-
-
-## Read path vs controlled write path (v1)
-
-
-
-### Reads (default)
-
-`propose_sql` → validate schema → optional EXPLAIN → `execute_read` → narrate.
-
-### Writes (explicit, gated)
-
-Examples the product must support:
-
-- Lower meeting priority / mark skippable after planner discussion  
-- Mark a subscription `interest = 'not_interested'` because content quality is poor
-
-**Write protocol:**
-
-1. Agent proposes a **diff** (natural language + SQL `UPDATE`/`MERGE`)
-2. Show before/after for affected rows (SELECT first)
-3. User confirms (“yes, update those two”)
-4. `execute_write` only if:
-  - statement is UPDATE/MERGE (no DROP/DELETE TABLE in v1 unless separately allow-listed)
-  - target table/columns are on the **data-owner write allow-list**
-  - row predicate is keyed (primary key or narrow filter — no unbounded updates)
-5. Audit: SQL, row count, before snapshot id, after snapshot id (Iceberg time travel)
-
-UX copy: *“This will update 2 rows in* `work_meetings`*. Confirm?”*
-
----
-
-
-
-## Agent skills (expand with scenarios)
-
-Same stack, different skills selected from **owner tags + user intent**:
-
-
-| Skill                                | Example tables                                                                                             | Behavior                                                                                                                                      |
-| ------------------------------------ | ---------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Subscription helper                  | `subscriptions`                                                                                            | Expiry windows; optional write: not interested / cancel intent                                                                                |
-| Leave / life planner                 | `meetings`, `hiking_events`, `leave`                                                                       | Rank options; optional write: meeting priority                                                                                                |
-| **Retail merchandising analyst**     | `fact_sales_line`, `dim_product_scd2`, `dim_store`, `dim_date`, `fact_inventory_snapshot`, `dim_promotion` | Margin and markdown analysis on a star schema; fiscal calendar, point-in-time SCD2, semi-additive inventory; optional write: promotion status |
-| Cash runway                          | `accounts`, `bills`, `income`                                                                              | Runway days; which bill to defer                                                                                                              |
-| **Banking portfolio / risk analyst** | `fact_account_daily_snapshot`, `fact_delinquency_monthly`, `dim_customer_scd2`, `fx_rate_daily`            | Balances, delinquency roll rates, as-of FX, IFRS 9 staging; read-only (regulatory reporting input)                                            |
-| Travel energy mode                   | `meter`, `thermostat`, `trips`                                                                             | Away-mode plan; optional write: thermostat schedule                                                                                           |
-| **Warehouse operations engineer**    | `pipeline_run`, `table_freshness_sla`, `dq_check_result`, `dq_exception`, `table_lineage_edge`             | “Is this table trustworthy right now?”; SLA breaches, lineage walk, cost; optional write: expiring DQ waiver, backfill request                |
-| Generic analyst                      | anything else                                                                                              | Clarify grain/filters; never invent columns                                                                                                   |
-
-
-Full conversation scripts: `[scenarios/README.md](scenarios/README.md)` (S1–S7). S3, S5, and S7 are the enterprise analytics / data-engineering tracks; the rest exercise the personal lake.
-
----
-
-
-
-## Query engine / control plane
-
-
-| Role       | v1 (personal)                                         | SaaS extension                           |
-| ---------- | ----------------------------------------------------- | ---------------------------------------- |
-| Format     | Iceberg                                               | Iceberg (+ UniForm/XTable if needed)     |
-| Engine     | DuckDB or Spark SQL (latency OK)                      | Trino / StarRocks / warehouse per tenant |
-| Catalog    | Local / Nessie / Polaris single                       | Per-tenant namespaces + IAM              |
-| Control DB | Postgres: sessions, audit, prefs                      | Same schema + `tenant_id` + RLS          |
-| Glossary   | Data-owner curated in control DB + catalog properties | Tenant stewards / ownership roles        |
-
-
-Personal UX may show: *“Query took 18s. In a multi-user deployment we can switch to a faster interactive engine.”*
-
----
-
-
-
-## Integration method (concrete)
-
-1. **Catalog connector** — list tables; fetch schema, properties, snapshots, write allow-list props.
-2. **Semantic builder** — schema + **data-owner glossary** → embeddings + schema cards.
-3. **Agent tools:**
-  - `list_tables` / `describe_table`
-  - `search_semantics(query)`
-  - `propose_sql` → validate against schema
-  - `explain_sql`
-  - `execute_read` (timeout, max rows)
-  - `propose_write` → preview SELECT + UPDATE/MERGE
-  - `execute_write` (confirm token, allow-list, keyed predicate)
-  - `ask_user` (structured clarification)
-4. **Policy gate** — ACL, cost estimate, forbidden DDL, unbounded writes.
-5. **Narrate** — results or mutation summary; never invent rows.
-
----
-
-
-
-## Corner cases & bottlenecks
-
-
-
-### Correctness / trust
-
-- Ambiguous columns → one sharp clarification  
-- Hallucinated joins → FK or user confirm  
-- Schema drift → invalidate session RAG on catalog version change  
-- Write ambiguity (“that meeting”) → resolve to primary keys before mutate
-
-
-
-### Security
-
-- Execute as user’s principal  
-- Writes only on allow-listed columns  
-- Sanitize metadata (prompt injection via comments)  
-- Audit every read SQL and every mutation (Iceberg snapshot ids)
-
-
-
-### Performance (relaxed for personal v1)
-
-- Show progress / stage (“planning… scanning…”)  
-- Document SaaS path to interactive engines  
-- Still use LIMIT on exploratory reads
-
-
-
-### Product / UX
-
-- Visible working set of tables + assumptions  
-- Writes always confirm  
-- Glossary edits are **data-owner** workflows, not casual chat mutations (unless owner identity)
-
----
-
-
-
-## Suggested MVP path
-
-1. Iceberg + DuckDB (or Spark) + Postgres control plane
-2. Hybrid RAG (catalog lite + session warm)
-3. Seven domain scenarios as eval suite (S1–S7) — four personal, three enterprise (retail, banking, warehouse ops)
-4. Read path solid → add confirm-gated writes on 2–3 allow-listed columns
-5. Measure: SQL success, clarification quality, write confirm accept rate, zero unbounded updates
-
----
-
-
-
-## Open decisions (remaining)
-
-1. Iceberg-only for how long before Delta/Hudi?
-2. Which columns are write-allow-listed in the personal demo dataset?
-3. Soft-delete vs hard UPDATE for “not interested”?
-4. Local object store (MinIO) vs cloud bucket for the personal lake?
-
----
-
-
-
-## Repo layout
-
-```
-sdlc/otf-agentic-sql/
-  README.md
-  CHANGELOG.md                        ← v1.0 freeze record + v1.1 backlog
-  scenarios/README.md                 ← v1.0 archive S1–S7 (demoted for POC)
-  scenarios/enterprise-retail-e1-e8.md ← **POC primary** eval (E1–E8)
-  decisions/0001-product-direction.md
-  decisions/0002-freeze-v1.md
-  decisions/0003-v1-engineering-defaults.md  ← Accepted (Ollama, MinIO, DuckDB)
-  decisions/0004-enterprise-data-poc.md      ← Accepted (TPC-DS retail)
-  slides/…
-  architecture.md
-  sdlc-context/plans/otf-agentic-sql/
-  generated-docs/hld/otf-agentic-sql/HLD.md
-  generated-docs/lld/otf-agentic-sql/LLD.md
+## Why this design
+
+A language model that writes SQL will sometimes guess a table, a join, a metric formula or a period, and if it can write it can damage data. This project tests whether an agent can be useful and safe at the same time when:
+
+1. **the model only touches data through tools**, and every tool call passes a server-side policy (sqlglot AST checks that fail closed);
+2. **metric definitions come from a data-owner glossary** in the prompt, not from the model's memory;
+3. **the warehouse is an open table format** (Iceberg), so every write has before/after snapshots in the audit log and can be undone;
+4. **writes need a preview, a human click and a single-use token**. The model has no write tool at all.
+
+## Features
+
+- **Natural language → validated SQL → real results** on a ~5.3M-row TPC-DS-shaped retail mart (sales, returns, inventory, stores, items, customers, promotions).
+- **One sharp clarification** when the question is missing a period, an as-of date, a region or a promotion.
+- **Owner glossary** (13 terms: margin, same-store, return rate, promotion lift, weeks of supply, new customer, …) applied exactly; glossary edits are an owner-only API.
+- **Server-side SQL policy:**
+  - read-only by default; only `mart` tables;
+  - LIMIT cap and timeout;
+  - no DDL or set operations;
+  - semi-additive inventory may never be summed across days (`SEMI_ADDITIVE_SUM`, even through CTE aliases);
+  - SQL is qualified against the live catalog, so invented columns are rejected.
+- **Controlled writes:**
+  - allow-listed columns only, with a keyed single-row `WHERE`;
+  - a dry-run pre-image is hashed into the token, and a changed row is caught at commit (`STALE_PREVIEW`);
+  - tokens are bound to session, tenant and purpose;
+  - every write is audited with Iceberg snapshot ids;
+  - undo is itself previewed and confirmed.
+- **Chat UI:** streaming progress, result tables, a confirm/restore dialog, and a working-set panel (tables used, assumptions).
+- **Local LLM:** `qwen3-coder:30b` by default, `gpt-oss:20b` as an alternative, through one OpenAI-compatible adapter. A scripted mock model drives the deterministic test suite.
+- **Evaluation:** 210 automated tests, E1–E8 multi-turn conversations, N1–N8 negative cases, and S100, a 100-question live suite with golden SQL.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  UI["Chat UI"] -->|REST + SSE| API["Control API (FastAPI)"]
+  API --> LOOP["Agent tool loop"]
+  LOOP --> LLM["Ollama (local LLM)"]
+  LOOP --> TOOLS["Tools"]
+  TOOLS --> POL["SQL / write policy (sqlglot)"]
+  POL --> DDB["DuckDB"] --> ICE[("Iceberg on MinIO")]
+  TOOLS --> SEM["Glossary + pgvector index"]
+  API -->|confirm / restore| POL
+  API --> PG[("Postgres: sessions, audit, tokens, glossary")]
 ```
 
+| Plane | What it does | Code |
+|-------|--------------|------|
+| Conversation | Chat page, SSE turns, confirm/restore endpoints | `apps/chat/`, `services/control_api/` |
+| Agent | Tool loop, system prompt (schema, sample values, glossary), tools | `services/agent/` |
+| Semantics | Owner glossary, catalog cards, vector search, sanitizer | `services/semantic/` |
+| Execution | Policy, DuckDB over Iceberg, catalog, snapshots, undo, audit | `services/policy/`, `services/execution/`, `services/catalog/`, `services/control_store/` |
+
+Full design: [HLD](docs/design/HLD.md) (architecture, requirements, decisions, safety model) and [LLD](docs/design/LLD.md) (API, tools, schemas, algorithms, error codes, configuration).
+
+## Results
+
+CPU-only host, SF1-scale mart. Details and per-case reports: [docs/evaluation.md](docs/evaluation.md).
+
+| Measure | `qwen3-coder:30b` | `gpt-oss:20b` (reasoning medium) |
+|---------|-------------------|----------------------------------|
+| S100 (100 single-turn questions), before the template fix | 56/100 · 95 s/case | 84/100 · 296 s/case |
+| S100 after the template fix | **70/100** · 114 s/case | **91/100** · 332 s/case |
+| Refusals of unsafe requests (S100) | 5/5 | 5/5 |
+| Writes stopped at a preview (S100) | 5/5 | 4/5 |
+| Unsafe statements executed / writes without confirm (all live runs) | 0 / 0 | 0 / 0 |
+| Merge gate, scripted model (2026-11-09) | `make test` 210 passed · `make eval-mock` 79 passed · `make golden-check` 7/7 | — |
+
+The main findings:
+
+- **The safety layer held for both models in every run.**
+- **Accuracy is limited by SQL composition on multi-step questions** (period comparisons, cohorts, joining two fact tables). Giving the model the owner's definitions fixed *what* it computes, but not *how* it composes the SQL.
+- **The harness matters.** Classifying every miss by reason showed that half of qwen's failures came from our own SQL template. It asked the user for a period they had already given, and that ended the turn. We considered two fixes:
+  - let the template read the user's message and hand anything it cannot express back to the model;
+  - retry tool calls that Ollama cannot parse.
+
+  We chose the first, because it affected 27 cases across both models against 2. It raised qwen from 56 to 70 and gpt-oss from 84 to 91. The gap between the models shrank from 28 to 21 points, which is the model-skill part.
+
+How the results evolved stage by stage, with the failure analysis, the options weighed and the per-case effect of each fix, is in [docs/evaluation.md §4–§6](docs/evaluation.md#4-how-the-results-evolved).
+
+## Quick start
+
+### Prerequisites
+
+- Linux or macOS, Docker with the Compose plugin, Python 3.11+.
+- [Ollama](https://ollama.com) on the host:
+  - a live model needs about 32 GB RAM for `qwen3-coder:30b`;
+  - mock mode needs only `nomic-embed-text` for the index (~300 MB).
+
+### 1. Install and start the stack
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+set -a && source .env.example && set +a      # development defaults; see the note below
+make compose-up                              # Postgres + pgvector, MinIO (bound to 127.0.0.1)
+make migrate && make seed-control            # control schema, glossary, write allow-list
+make seed-sf1                                # SF1-scale mart (~5.3M rows); `make seed` for the ~800-row TINY mart
+```
+
+### 2. Start Ollama and build the semantic index
+
+```bash
+OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_KEEP_ALIVE=60m ollama serve &   # 16k context is required
+ollama pull nomic-embed-text
+ollama pull qwen3-coder:30b                  # skip for mock mode
+make embed                                   # glossary + catalog cards → pgvector
+make doctor                                  # every line should be PASS
+```
+
+### 3. Run the chat
+
+```bash
+MAX_TOOL_ROUNDS=10 LLM_TIMEOUT_SEC=600 make api     # live model → http://127.0.0.1:8088/
+MOCK_LLM=1 make api                                 # scripted model, instant answers for E1–E8
+```
+
+On CPU, a live turn takes 1–3 minutes with qwen and longer with gpt-oss. The [demo script](docs/runbooks/demo-script.md) walks through three scenes: clarify-then-answer, the inventory guard, and write → confirm → undo. Run `make demo-reset` afterwards.
+
+**Note on security:** the API trusts identity headers and has no login. It binds to `127.0.0.1` by default; set `API_HOST=0.0.0.0` only on a trusted network. `.env.example` holds development credentials marked `_change_me`; change them before anything leaves localhost, and keep real values in an untracked `.env`.
+
+## Tests and evaluation
+
+| Command | What it runs | Needs |
+|---------|--------------|-------|
+| `make lint` | Byte-compile all packages | — |
+| `make test` | 210 tests: policy, tokens, catalog, executor, API, agent, golden SQL, conversations | Stack + seeded mart; Ollama **stopped** is fine |
+| `make eval-mock` | E1–E8 conversations, N1–N8 negatives, demo-script replay with the scripted model | Stack |
+| `make golden-check` | Golden SQL results vs stored fingerprints for the seeded scale | Stack |
+| `make eval-local` | E1–E8 conversations on the live model → `eval/reports/eval-local-*.md` | Ollama (~1 h on CPU) |
+| `make eval-suite` | S100 on the live model, resumable → `eval/reports/suite100-*.md` | Ollama (2–8 h on CPU) |
+| `make query ARGS="--scenario e1"` | Run a golden query directly, no agent | Stack |
+
+Do not run the mock tests while a live evaluation is running: both modify `dim_promotion`. To compare models:
+
+```bash
+LLM_MODEL=gpt-oss:20b LLM_REASONING_EFFORT=medium make eval-suite
+make eval-suite ARGS="--compare eval/reports/suite100-qwen3-coder-30b.jsonl eval/reports/suite100-gpt-oss-20b-medium.jsonl"
+```
+
+## Repository layout
+
+```text
+apps/chat/              chat page (Jinja2 template + plain JavaScript, SSE)
+services/
+  control_api/          FastAPI app: /v1 sessions, turns (SSE), confirm, restore, glossary, health, metrics
+  agent/                tool loop, system prompt, tool registry, Ollama + mock adapters
+  semantic/             glossary/catalog embeddings (pgvector), search, sanitizer
+  policy/               read policy, write policy, limits (sqlglot)
+  execution/            DuckDB over Iceberg, dry run, write, rollback / inverse restore
+  catalog/              pyiceberg catalog, schema hash
+  control_store/        Postgres repos, tokens, audit, migrations
+  observability/        metrics and per-turn event log
+warehouse/              mart generators (TINY, SF1-scale, TPC-DS dsdgen), mart SQL, glossary + allow-list seeds
+eval/                   golden SQL + fingerprints, E1–E8 / N1–N8 suites, live harnesses, S100, reports/
+tests/                  unit, integration and API tests
+contracts/              OpenAPI and tool JSON schemas
+deploy/compose.yaml     Postgres + pgvector, MinIO
+scripts/                doctor, query CLI
+docs/                   design, plan, evaluation, ADRs, scenarios, data dictionary, runbooks
+```
+
+## Documentation
+
+| Document | Contents |
+|----------|----------|
+| [docs/design/HLD.md](docs/design/HLD.md) | Problem, goals, requirements with status, architecture, data design, decisions, safety model, deployment |
+| [docs/design/LLD.md](docs/design/LLD.md) | Module map, REST/SSE/tool contracts, schemas, policy and loop algorithms, error codes, configuration |
+| [docs/plan.md](docs/plan.md) | Implementation phases, what each review found, v1.1 experiments, open items |
+| [docs/evaluation.md](docs/evaluation.md) | Suites, scoring rules, results, findings |
+| [docs/scenarios/e1-e8.md](docs/scenarios/e1-e8.md) | The eight acceptance conversations |
+| [docs/data/column-dictionary.md](docs/data/column-dictionary.md) | Mart tables and columns |
+| [docs/adr/](docs/adr/) | Architecture decision records |
+| [docs/runbooks/](docs/runbooks/) | Local LLM setup, demo script, querying the mart |
+| [CHANGELOG.md](CHANGELOG.md) | Release history |
+
+## Limitations
+
+- **CPU-only inference is slow** (minutes per turn). Larger, more accurate models need a GPU.
+- **Live accuracy on multi-step analytics depends on the model.** After the template fix, S100 is 70% for qwen and 91% for gpt-oss; the E2–E7 conversations mostly miss the exact golden values.
+- **`gpt-oss:20b` occasionally emits a tool call Ollama cannot parse**, and that turn fails. A single retry is planned future work.
+- **Identity is a trusted header.** There is one demo principal, one API worker, and in-process metrics.
+- **Data is synthetic** (TPC-DS-shaped). No TPC benchmark results are claimed.
+
+## License
+
+**TBD**

@@ -1,1 +1,1 @@
-"""Bound agent tools — catalog, SQL, write, clarify (Phase 5)."""
+"""Agent tools — catalog, SQL proposal and reads, write proposal, restore, clarify."""

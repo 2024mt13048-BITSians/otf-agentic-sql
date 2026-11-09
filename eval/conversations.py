@@ -8,10 +8,15 @@ validation, DuckDB execution, confirm tokens and audit are all exercised for rea
 from __future__ import annotations
 
 import json
+import numbers
+import re
 import time
 import uuid
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
+
+GOLDEN = Path(__file__).resolve().parent / "golden"
 
 
 @dataclass(frozen=True)
@@ -254,6 +259,45 @@ def result_fingerprint(sql: str) -> dict[str, Any]:
     from services.execution.duckdb_exec import execute_read
 
     return fingerprint(execute_read(sql).rows)
+
+
+_KEY_COLUMN = re.compile(r"(_id|_key|^fiscal_(year|quarter|week)|^iso_week)$")
+
+
+def _numbers(rows: list[Any], keep: list[int] | None = None) -> list[float]:
+    return [
+        float(row[i])
+        for row in rows
+        for i in (keep if keep is not None else range(len(row)))
+        if isinstance(row[i], numbers.Number) and not isinstance(row[i], bool)
+    ]
+
+
+def value_score(
+    golden_columns: list[str], golden_rows: list[Any], model_rows: list[Any], rel_tol: float = 0.005
+) -> tuple[int, int]:
+    """(found, total): golden metric values that appear anywhere in the model's result.
+
+    Ignores column names, column order and extra columns; key columns (ids, fiscal weeks) are not
+    counted as metrics; a percentage shown ×100 counts as the same value.
+    """
+    metric_cols = [i for i, c in enumerate(golden_columns) if not _KEY_COLUMN.search(c)]
+    want = _numbers(golden_rows, metric_cols)
+    have = _numbers(model_rows)
+
+    def close(a: float, b: float) -> bool:
+        return abs(a - b) <= rel_tol * max(abs(b), 1e-9)
+
+    found = sum(1 for w in want if any(close(h, w) or close(h, w * 100) for h in have))
+    return found, len(want)
+
+
+def answer_match(model_sql: str, golden_id: str) -> tuple[int, int]:
+    """value_score of the model's full result against the golden query's full result."""
+    from services.execution.duckdb_exec import execute_read
+
+    golden = execute_read((GOLDEN / f"{golden_id}.sql").read_text(encoding="utf-8"))
+    return value_score(golden.columns, golden.rows, execute_read(model_sql).rows)
 
 
 def problems(out: TurnOutcome, expected: dict[str, Any] | None) -> list[str]:

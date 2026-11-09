@@ -1,1 +1,1 @@
-"""DuckDB + Iceberg query execution (Phase 3)."""
+"""DuckDB over Iceberg — reads, dry runs, writes and restore."""

@@ -1,5 +1,5 @@
 -- Phase 6a — token purpose/audit binding, ordered message replay
--- Authority: generated-docs/lld/otf-agentic-sql/LLD.md
+-- Authority: docs/design/LLD.md
 
 ALTER TABLE confirm_tokens ADD COLUMN IF NOT EXISTS purpose TEXT NOT NULL DEFAULT 'write';
 ALTER TABLE confirm_tokens DROP CONSTRAINT IF EXISTS confirm_tokens_purpose_check;

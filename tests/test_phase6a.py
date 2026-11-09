@@ -583,3 +583,50 @@ def test_sales_template_calendar_quarter(client) -> None:
     assert "SUM(s.net_paid) AS sales" in sql
     assert "DESC" in sql
     assert execute_read(sql).rows
+
+
+def _template(sid: str, intent: str, user_text: str) -> dict:
+    return dispatch("propose_sql", {"intent": intent}, {**_ctx(sid, "analyst"), "user_text": user_text})
+
+
+def test_template_reads_period_from_user_message(client) -> None:
+    sid = _session(client, "analyst")
+    result = _template(sid, "margin by class", "Gross margin percent by item class for fiscal Q1 2002.")
+    assert "d.fiscal_year = 2002 AND d.fiscal_quarter = 1" in result["sql"]
+    assert "i.class" in result["sql"]
+
+
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Top 5 stores by sales in fiscal year 2001.",
+        "Sales by store region for fiscal year 2000.",
+        "Sales by brand for Electronics in fiscal Q4 2001.",
+        "Units sold by brand for the Books category in fiscal year 2001.",
+        "% change in sales by store region, fiscal 2001 vs fiscal 2000.",
+        "Monthly sales for calendar year 2001.",
+        "Sales by channel for fiscal year 2001.",
+    ],
+)
+def test_template_hands_beyond_template_asks_back_to_the_model(client, question) -> None:
+    sid = _session(client, "analyst")
+    result = _template(sid, "sales by store", question)
+    assert result["error"] == "UNSUPPORTED_INTENT"
+    assert "pass it as `sql`" in result["message"]
+    assert "clarify" not in result
+
+
+def test_template_still_clarifies_when_the_user_gave_no_period(client) -> None:
+    sid = _session(client, "analyst")
+    assert "clarify" in _template(sid, "sales by category", "How did sales do by category last quarter?")
+    nudged = _template(sid, "top stores by return rate", "Top stores by return rate.")
+    assert "call ask_user" in nudged["message"]
+    every_year = _template(sid, "sales by year", "Total sales for each fiscal year in the data.")
+    assert "call ask_user" not in every_year["message"]
+
+
+def test_store_region_is_a_grouping_not_a_region_named_store(client) -> None:
+    sid = _session(client, "analyst")
+    result = _template(sid, "margin by store region", "Gross margin percent by store region for fiscal Q3 2001.")
+    assert "GROUP BY st.region" in result["sql"]
+    assert "st.region = 'Store'" not in result["sql"]

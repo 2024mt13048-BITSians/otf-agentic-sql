@@ -1,1 +1,1 @@
-"""Agent runtime — tool loop and narration (Phase 5)."""
+"""Agent runtime — tool loop, system prompt and working set."""

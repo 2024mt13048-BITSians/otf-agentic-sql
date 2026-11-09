@@ -1,4 +1,4 @@
-# Manager demo script (SF1-scale mart + local Ollama)
+# Demo script (SF1-scale mart + local Ollama)
 
 Three scenes, about 15 minutes with the live model on this CPU-only host (one agent turn takes
 1–3 minutes; narrate while it thinks). Every scene also runs in scripted mode (`MOCK_LLM=1`) in
@@ -7,14 +7,14 @@ seconds — use that as the fallback and say so.
 ## 0. Pre-flight (10 minutes before)
 
 ```bash
-cd /home/venkata.jinka/sdlc/otf-agentic-sql
+# from the repository root
 set -a && source .env.example && set +a
 make compose-up                                   # Postgres (control plane) + MinIO (Iceberg data)
-OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_KEEP_ALIVE=60m ~/.local/bin/ollama serve &   # see llm-local.md
+OLLAMA_CONTEXT_LENGTH=16384 OLLAMA_KEEP_ALIVE=60m ollama serve &   # see llm-local.md
 make embed                                        # semantic index tagged with the current catalog version
 make demo-reset                                   # dim_promotion back to its seed snapshot
 make doctor                                       # every line PASS (SKIP only for Ollama in mock mode)
-MAX_TOOL_ROUNDS=10 LLM_TIMEOUT_SEC=600 make api   # http://<host>:8088/
+MAX_TOOL_ROUNDS=10 LLM_TIMEOUT_SEC=600 make api   # http://127.0.0.1:8088/ (API_HOST=0.0.0.0 for a remote browser on a trusted network)
 ```
 
 Warm the model once (the first call loads ~18 GB of weights): ask any question in the UI and

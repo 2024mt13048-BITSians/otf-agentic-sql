@@ -1,1 +1,1 @@
-"""Chat UI — HTMX templates and static assets (Phase 5)."""
+"""Chat UI — one Jinja2 page with plain JavaScript over the SSE API."""

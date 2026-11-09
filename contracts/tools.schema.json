@@ -1,7 +1,186 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "AgentToolSchemas",
-  "description": "Placeholder — tool JSON schemas land in Phase 5 (see LLD).",
-  "type": "object",
-  "properties": {}
+  "description": "Tool schemas sent to the model, generated from services/agent/tools/registry.py (tool_schemas()). There is deliberately no execute_write tool.",
+  "version": 1,
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "list_tables",
+        "description": "List Iceberg mart tables",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "namespace": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "describe_table",
+        "description": "Describe a mart table schema",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "name"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "search_semantics",
+        "description": "Search glossary and catalog cards",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "query": {
+              "type": "string"
+            },
+            "k": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "query"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "propose_sql",
+        "description": "Propose SELECT SQL (does not execute). Without `sql`, fills a glossary template from the intent + session slots (metric margin|sales; group by category|class|brand|region|store; fiscal or calendar year+quarter). With `sql`, validates your SELECT against policy and the live catalog.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string"
+            },
+            "sql": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "intent"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "explain_sql",
+        "description": "EXPLAIN a SELECT",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "sql": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sql"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "execute_read",
+        "description": "Execute a validated SELECT against the mart",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "sql": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "sql"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "propose_write",
+        "description": "Preview a promotion change (approve a draft, or set owner) and issue a confirm_token. Resolves the promo from promo_id or its name in the intent.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "intent": {
+              "type": "string"
+            },
+            "promo_id": {
+              "type": "integer"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "set_owner"
+              ]
+            },
+            "owner": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "intent"
+          ]
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "restore_write",
+        "description": "Preview undoing an audited write (default: latest write in this session) and issue a restore confirm_token. The user confirms in the UI.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "audit_id": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "function",
+      "function": {
+        "name": "ask_user",
+        "description": "Ask clarifying questions",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "questions": {
+              "type": "array",
+              "items": {
+                "type": "object"
+              }
+            }
+          },
+          "required": [
+            "questions"
+          ]
+        }
+      }
+    }
+  ]
 }

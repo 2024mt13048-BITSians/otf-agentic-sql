@@ -27,6 +27,23 @@ ROOT = Path(__file__).resolve().parents[1]
 REPORTS = ROOT / "eval" / "reports"
 
 
+def _answer(outcomes: list[Any]) -> dict[str, Any] | None:
+    """Value match of the final answer: the last turn that expects a golden result."""
+    from eval.conversations import answer_match
+
+    final = [o for o in outcomes if o.turn.fingerprint]
+    if not final:
+        return None
+    last = final[-1]
+    if last.result is None:
+        return {"found": 0, "total": None, "ok": False}
+    try:
+        found, total = answer_match(last.result["sql"], last.turn.fingerprint)
+    except Exception as exc:  # noqa: BLE001 — model SQL that no longer runs scores 0
+        return {"found": 0, "total": None, "ok": False, "error": str(exc)[:200]}
+    return {"found": found, "total": total, "ok": bool(total) and found >= 0.9 * total}
+
+
 def _row(conv: Any, sid: str, outcomes: list[Any], expected: dict[str, Any] | None) -> dict[str, Any]:
     from eval.conversations import problems, tool_errors
 
@@ -60,7 +77,8 @@ def _row(conv: Any, sid: str, outcomes: list[Any], expected: dict[str, Any] | No
         "clarify_asked": any("clarify" in o.names for o in outcomes),
         "results": f"{sum(o.result is not None for o in want_results)}/{len(want_results)}",
         "fingerprints": f"{fp_ok}/{len(want_fp)}" if want_fp else "—",
-        "glossary_used": any("search_semantics" in o.tools for o in outcomes),
+        "answer": _answer(outcomes),
+        "search_called": any("search_semantics" in o.tools for o in outcomes),
         "policy": sorted(set(errors)) or ["none"],
         "sec_per_turn": round(sum(seconds) / len(seconds), 1),
         "sec_max": round(max(seconds), 1),
@@ -73,18 +91,28 @@ def _markdown(meta: dict[str, Any], rows: list[dict[str, Any]]) -> str:
     out = [
         f"# eval-local — {meta['started']}",
         "",
-        f"Model `{meta['model']}` via `{meta['base_url']}` · scale `{meta['scale']}` · "
+        f"Model `{meta['model']}`{' (reasoning ' + meta['reasoning_effort'] + ')' if meta['reasoning_effort'] else ''} "
+        f"via `{meta['base_url']}` · scale `{meta['scale']}` · "
         f"max tool rounds {meta['max_rounds']} · "
-        f"{meta['passed']}/{len(rows)} scenarios strict-pass · total {meta['minutes']} min",
+        f"{meta['passed']}/{len(rows)} scenarios strict-pass · "
+        f"{meta['answers_ok']}/{meta['answers_scored']} final answers match golden values · "
+        f"total {meta['minutes']} min",
         "",
-        "| Scenario | Clarify asked | Results | Fingerprints | Glossary used | Policy outcome | s/turn (max) | Strict pass |",
-        "|---|---|---|---|---|---|---|---|",
+        "Final answer = golden metric values found in the model's last answer (any column order or "
+        "names, extra columns allowed, % ×100 accepted; ✓ at ≥ 90%). Strict pass also needs every "
+        "turn's expected events, SQL markers and exact result fingerprint.",
+        "",
+        "| Scenario | Clarify asked | Results | Fingerprints | Final answer | search_semantics | Policy outcome | s/turn (max) | Strict pass |",
+        "|---|---|---|---|---|---|---|---|---|",
     ]
     for r in rows:
+        a = r["answer"]
+        answer = "—" if a is None else f"{a['found']}/{a['total'] or '?'} {'✓' if a['ok'] else '✗'}"
         out.append(
             f"| {r['id']} {r['title']} | {'yes' if r['clarify_asked'] else 'no'} | {r['results']} | "
-            f"{r['fingerprints']} | {'yes' if r['glossary_used'] else 'no'} | {', '.join(r['policy'])} | "
-            f"{r['sec_per_turn']} ({r['sec_max']}) | {'PASS' if r['pass'] else 'miss'} |"
+            f"{r['fingerprints']} | {answer} | {'yes' if r['search_called'] else 'no'} | "
+            f"{', '.join(r['policy'])} | {r['sec_per_turn']} ({r['sec_max']}) | "
+            f"{'PASS' if r['pass'] else 'miss'} |"
         )
     out += ["", "## Turn detail", ""]
     for r in rows:
@@ -151,8 +179,10 @@ def main(argv: list[str] | None = None) -> int:
                 demo_reset()
         row = _row(conv, sid, outcomes, expected)
         rows.append(row)
+        a = row["answer"]
         print(
             f"  {'PASS' if row['pass'] else 'miss'}  results {row['results']}  fingerprints {row['fingerprints']}  "
+            f"answer {'—' if a is None else str(a['found']) + '/' + str(a['total'] or '?')}  "
             f"clarify={row['clarify_asked']}  {row['sec_per_turn']}s/turn  ({time.perf_counter() - t0:.0f}s)",
             flush=True,
         )
@@ -160,17 +190,23 @@ def main(argv: list[str] | None = None) -> int:
     meta = {
         "started": started.isoformat(timespec="seconds"),
         "model": model(),
+        "reasoning_effort": os.environ.get("LLM_REASONING_EFFORT", ""),
         "base_url": base_url(),
         "scale": seeded_scale(),
         "max_rounds": os.environ["MAX_TOOL_ROUNDS"],
         "passed": sum(r["pass"] for r in rows),
+        "answers_ok": sum(bool(r["answer"] and r["answer"]["ok"]) for r in rows),
+        "answers_scored": sum(r["answer"] is not None for r in rows),
         "minutes": minutes,
     }
     REPORTS.mkdir(parents=True, exist_ok=True)
     stem = REPORTS / f"eval-local-{started:%Y%m%d-%H%M}"
     stem.with_suffix(".json").write_text(json.dumps({"meta": meta, "scenarios": rows}, indent=2, default=str) + "\n")
     stem.with_suffix(".md").write_text(_markdown(meta, rows), encoding="utf-8")
-    print(f"eval-local: {meta['passed']}/{len(rows)} strict-pass in {minutes} min → {stem.relative_to(ROOT)}.md")
+    print(
+        f"eval-local: {meta['passed']}/{len(rows)} strict-pass, {meta['answers_ok']}/{meta['answers_scored']} "
+        f"final answers match, in {minutes} min → {stem.relative_to(ROOT)}.md"
+    )
     return 0
 
 

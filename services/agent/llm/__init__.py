@@ -1,1 +1,1 @@
-"""LLM adapters — Ollama OpenAI-compatible client (Phase 5)."""
+"""LLM adapters — Ollama (OpenAI-compatible) and the scripted MockLlm."""

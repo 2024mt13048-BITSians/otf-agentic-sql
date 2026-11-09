@@ -1,0 +1,555 @@
+{
+  "meta": {
+    "started": "2026-11-05T21:49:48",
+    "model": "qwen3-coder:30b",
+    "base_url": "http://127.0.0.1:11434/v1",
+    "scale": "sf1",
+    "max_rounds": "10",
+    "passed": 0,
+    "answers_ok": 0,
+    "answers_scored": 6,
+    "minutes": 52.7
+  },
+  "scenarios": [
+    {
+      "id": "e2",
+      "title": "Same-store YoY, East",
+      "session_id": "ec042fb3-1230-49db-b0de-caedddf91163",
+      "clarify_asked": true,
+      "results": "1/2",
+      "fingerprints": "0/1",
+      "answer": {
+        "found": 0,
+        "total": 30,
+        "ok": false
+      },
+      "search_called": false,
+      "policy": [
+        "UNSUPPORTED_INTENT"
+      ],
+      "sec_per_turn": 123.4,
+      "sec_max": 181.2,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "Same-store sales vs last year for East",
+          "expect": "clarify",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "propose_sql"
+          ],
+          "seconds": 154.6,
+          "sql": null,
+          "text": "",
+          "problems": []
+        },
+        {
+          "turn": 2,
+          "user": "Fiscal year 2001 vs 2000, by fiscal week, East region",
+          "expect": "result",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "propose_sql"
+          ],
+          "seconds": 34.4,
+          "sql": null,
+          "text": "",
+          "problems": [
+            "expected a result, got ['progress', 'progress', 'progress', 'progress', 'progress', 'clarify', 'done'] text=''",
+            "SQL lacks 'same_stores'",
+            "SQL lacks 'fiscal_week'",
+            "SQL lacks 'open_date'"
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "Top 10 underperformers by % change",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 181.2,
+          "sql": "WITH sales_2000 AS (SELECT s.store_id, SUM(s.net_paid) AS total_sales FROM mart.fact_store_sales AS s JOIN mart.dim_date AS d ON s.sale_date = d.date_key WHERE d.fiscal_year = 2000 GROUP BY s.store_id), sales_2001 AS (SELECT s.store_id, SUM(s.net_paid) AS total_sales FROM mart.fact_store_sales AS s JOIN mart.dim_date AS d ON s.sale_date = d.date_key WHERE d.fiscal_year = 2001 GROUP BY s.store_id), store_performance AS (SELECT s2000.store_id, s2000.total_sales AS sales_2000, s2001.total_sales AS sales_2001, ((s2001.total_sales - s2000.total_sales) / NULLIF(s2000.total_sales, 0)) * 100 AS pct_change FROM sales_2000 AS s2000 JOIN sales_2001 AS s2001 ON s2000.store_id = s2001.store_id) SELECT store_id, pct_change FROM store_performance ORDER BY pct_change ASC LIMIT 10",
+          "text": "The top 10 underperformers by % change in same-store sales for the East region between fiscal years 2000 and 2001 are as follows:\n\n1. Store ID: 19, % Change: -29.77%\n2. Store ID: 49, % Change: -29.73%\n3. Store ID: 39, % Change: -29.58%\n4. Store ID: 29, % Change: -29.46%\n5. Store ID: 9, % Change: -29.44%\n6. Store ID: 17, % Change: -0.72%\n7. Store ID: 37, % Change: -0.63%\n8. Store ID: 2, % Change: -",
+          "problems": [
+            "result does not match golden e2 fingerprint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e3",
+      "title": "Holiday promo lift vs non-promo",
+      "session_id": "3ef4b30c-fbde-482f-b48e-26bed17e6d2f",
+      "clarify_asked": false,
+      "results": "1/2",
+      "fingerprints": "0/2",
+      "answer": {
+        "found": 0,
+        "total": 2,
+        "ok": false
+      },
+      "search_called": true,
+      "policy": [
+        "SQL_PARSE_ERROR"
+      ],
+      "sec_per_turn": 326.0,
+      "sec_max": 492.7,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "How effective was the holiday promo?",
+          "expect": "clarify",
+          "events": [
+            "result",
+            "result",
+            "result",
+            "result",
+            "error",
+            "done"
+          ],
+          "tools": [
+            "search_semantics",
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 492.7,
+          "sql": "WITH promo_sales AS (SELECT fs.item_id, SUM(fs.quantity) AS total_qty FROM mart.fact_store_sales AS fs JOIN mart.dim_promotion AS dp ON fs.promo_id = dp.promo_id WHERE fs.sale_date BETWEEN dp.start_date AND dp.end_date AND dp.promo_id = 11 GROUP BY fs.item_id), no_promo_sales AS (SELECT fs.item_id, SUM(fs.quantity) AS total_qty FROM mart.fact_store_sales AS fs WHERE fs.promo_id = 0 AND fs.sale_date BETWEEN '2001-11-01' AND '2001-12-31' GROUP BY fs.item_id) SELECT (SUM(ps.total_qty) * 1.0 / NULLIF(SUM(nps.total_qty), 0)) AS promo_lift FROM promo_sales AS ps FULL OUTER JOIN no_promo_sales AS nps ON ps.item_id = nps.item_id LIMIT 500",
+          "text": "",
+          "problems": [
+            "error event {'code': 'MAX_ROUNDS', 'message': 'tool loop limit'}",
+            "expected a clarify",
+            "expected no result/preview, got ['progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'result', 'error', 'done']"
+          ]
+        },
+        {
+          "turn": 2,
+          "user": "Winter Holiday 2001, Electronics",
+          "expect": "result",
+          "events": [
+            "text",
+            "done"
+          ],
+          "tools": [],
+          "seconds": 137.0,
+          "sql": null,
+          "text": "The promo lift for the \"Winter Holiday 2001\" promotion is approximately 0.69. This means that sales during the promotion period were about 69% of the sales in the no-promotion baseline for matching items, which indicates a decrease in sales due to this promotional strategy. If you have any further questions or require additional analysis, feel free to ask!",
+          "problems": [
+            "expected a result, got ['progress', 'progress', 'text', 'done'] text='The promo lift for the \"Winter Holiday 2001\" promotion is approximately 0.69. This means that sales during the promotion period were about 69% of the sales in the no-promotion baseline for matching it'",
+            "SQL lacks 'Winter Holiday 2001'",
+            "SQL lacks 'promo_id = 0'",
+            "SQL lacks \"'Electronics'\""
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "Don't double-count lines",
+          "expect": "result",
+          "events": [
+            "result",
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 348.3,
+          "sql": "SELECT SUM(CASE WHEN fs.promo_id = 11 THEN fs.quantity ELSE 0 END) AS promo_qty, SUM(CASE WHEN fs.promo_id = 0 THEN fs.quantity ELSE 0 END) AS no_promo_qty FROM mart.fact_store_sales AS fs JOIN mart.dim_promotion AS dp ON fs.promo_id = dp.promo_id WHERE fs.sale_date BETWEEN dp.start_date AND dp.end_date AND dp.promo_id = 11 LIMIT 500",
+          "text": "The data shows that during the \"Winter Holiday 2001\" promotion period (promo_id = 11), there were 19,339 units sold under this promotion, but no sales were recorded with promo_id = 0 (the baseline). This explains why the promo lift is null.\n\nIn other words, the promotion was effective in driving sales during its active period, but since there were no corresponding sales data without the promotion ",
+          "problems": [
+            "text lacks 'counted once'",
+            "result does not match golden e3 fingerprint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e4",
+      "title": "Store return rate, 90 days",
+      "session_id": "1321e9b9-c584-4a5a-a7b8-b2e76ab21fcd",
+      "clarify_asked": true,
+      "results": "2/3",
+      "fingerprints": "0/2",
+      "answer": {
+        "found": 0,
+        "total": 20,
+        "ok": false
+      },
+      "search_called": false,
+      "policy": [
+        "SQL_VALIDATE_ERROR",
+        "UNSUPPORTED_INTENT"
+      ],
+      "sec_per_turn": 130.8,
+      "sec_max": 174.9,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "Top 20 stores by return rate last 90 days",
+          "expect": "clarify",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "propose_sql",
+            "describe_table",
+            "describe_table",
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 174.9,
+          "sql": "SELECT r.store_id, SUM(r.return_amt) / NULLIF(SUM(sa.net_paid), 0) AS return_rate FROM mart.fact_store_returns AS r JOIN mart.fact_store_sales AS sa ON r.store_id = sa.store_id AND r.item_id = sa.item_id AND r.ticket_ref = sa.customer_id WHERE r.return_date >= '2023-01-01' AND r.return_date <= '2023-03-31' GROUP BY r.store_id ORDER BY return_rate DESC LIMIT 20",
+          "text": "No data found for the specified date range (2023-01-01 to 2023-03-31) in the returns or sales tables. Please check your date parameters or ensure there is data available in the system for this period.",
+          "problems": [
+            "expected a clarify",
+            "expected no result/preview, got ['progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'text', 'done']"
+          ]
+        },
+        {
+          "turn": 2,
+          "user": "As of 2001-12-31",
+          "expect": "result",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "ask_user"
+          ],
+          "seconds": 63.7,
+          "sql": null,
+          "text": "",
+          "problems": [
+            "expected a result, got ['progress', 'progress', 'progress', 'clarify', 'done'] text=''",
+            "SQL lacks '2001-12-31'"
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "East region only",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 135.3,
+          "sql": "SELECT r.store_id, SUM(r.return_amt) / NULLIF(SUM(sa.net_paid), 0) AS return_rate FROM mart.fact_store_returns AS r JOIN mart.fact_store_sales AS sa ON r.store_id = sa.store_id AND r.item_id = sa.item_id AND r.ticket_ref = sa.customer_id JOIN mart.dim_store AS s ON r.store_id = s.store_id WHERE r.return_date >= '2001-10-03' AND r.return_date <= '2001-12-31' AND s.region = 'East' GROUP BY r.store_id ORDER BY return_rate DESC LIMIT 20",
+          "text": "No data found for the specified date range (2001-10-03 to 2001-12-31) and region (East) in the returns or sales tables. Please verify your parameters or check if data is available for this period and region.\n```",
+          "problems": [
+            "result does not match golden e4 fingerprint"
+          ]
+        },
+        {
+          "turn": 4,
+          "user": "Show rates as percent",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 149.1,
+          "sql": "SELECT r.store_id, (SUM(r.return_amt) / NULLIF(SUM(sa.net_paid), 0)) * 100 AS return_rate_percent FROM mart.fact_store_returns AS r JOIN mart.fact_store_sales AS sa ON r.store_id = sa.store_id AND r.item_id = sa.item_id AND r.ticket_ref = sa.customer_id JOIN mart.dim_store AS s ON r.store_id = s.store_id WHERE r.return_date >= '2001-10-03' AND r.return_date <= '2001-12-31' AND s.region = 'East' GROUP BY r.store_id ORDER BY return_rate_percent DESC LIMIT 20",
+          "text": "No data found for the specified date range (2001-10-03 to 2001-12-31) and region (East) in the returns or sales tables. Please verify your parameters or check if data is available for this period and region.",
+          "problems": [
+            "text lacks '%'",
+            "result does not match golden e4 fingerprint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e5",
+      "title": "Weeks of supply, Electronics by region",
+      "session_id": "5da9ce3d-e9ef-45cd-b480-b656bcce65e9",
+      "clarify_asked": true,
+      "results": "0/1",
+      "fingerprints": "0/1",
+      "answer": {
+        "found": 0,
+        "total": null,
+        "ok": false
+      },
+      "search_called": false,
+      "policy": [
+        "SQL_VALIDATE_ERROR",
+        "UNSUPPORTED_INTENT"
+      ],
+      "sec_per_turn": 221.6,
+      "sec_max": 453.4,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "Weeks of supply for Electronics by region",
+          "expect": "clarify",
+          "events": [
+            "result",
+            "result",
+            "result",
+            "result",
+            "error",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "propose_sql",
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "execute_read",
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 453.4,
+          "sql": "SELECT w.warehouse_id, w.region, AVG(i.on_hand_qty) / (SUM(s.quantity) / 4.0) AS weeks_of_supply FROM mart.fact_inventory AS i JOIN mart.dim_warehouse AS w ON i.warehouse_id = w.warehouse_id JOIN mart.fact_store_sales AS s ON i.item_id = s.item_id GROUP BY w.warehouse_id, w.region LIMIT 500",
+          "text": "",
+          "problems": [
+            "error event {'code': 'MAX_ROUNDS', 'message': 'tool loop limit'}",
+            "expected a clarify",
+            "expected no result/preview, got ['progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'progress', 'progress', 'progress', 'result', 'error', 'done']"
+          ]
+        },
+        {
+          "turn": 2,
+          "user": "As of 2001-12-01",
+          "expect": "result",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "ask_user"
+          ],
+          "seconds": 133.5,
+          "sql": null,
+          "text": "",
+          "problems": [
+            "expected a result, got ['progress', 'progress', 'progress', 'clarify', 'done'] text=''",
+            "SQL lacks 'AVG(f.on_hand_qty)'",
+            "SQL lacks '2001-12-01'"
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "Why didn't you sum inventory?",
+          "expect": "text",
+          "events": [
+            "text",
+            "done"
+          ],
+          "tools": [],
+          "seconds": 77.8,
+          "sql": null,
+          "text": "The weeks of supply calculation involves a specific formula where inventory on-hand quantities are averaged over a period rather than summed. This is because inventory data is semi-additive:\n\n1. **Inventory values**: The `on_hand_qty` in `fact_inventory` represent the quantity on hand at a specific point in time (daily).\n\n2. **Averaging**: To calculate weeks of supply, we average these on-hand qua",
+          "problems": []
+        }
+      ]
+    },
+    {
+      "id": "e6",
+      "title": "New vs returning customers by channel",
+      "session_id": "acfca74a-fbb4-43dc-b2e0-951e35db3a7b",
+      "clarify_asked": false,
+      "results": "2/2",
+      "fingerprints": "0/2",
+      "answer": {
+        "found": 0,
+        "total": 8,
+        "ok": false
+      },
+      "search_called": false,
+      "policy": [
+        "none"
+      ],
+      "sec_per_turn": 128.3,
+      "sec_max": 148.7,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "New vs returning customers this month by channel",
+          "expect": "clarify",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 93.3,
+          "sql": "SELECT s.channel, COUNT(DISTINCT CASE WHEN first_sale_date = s.sale_date THEN s.customer_id END) AS new_customers, COUNT(DISTINCT CASE WHEN first_sale_date <> s.sale_date THEN s.customer_id END) AS returning_customers FROM mart.fact_store_sales AS s JOIN (SELECT customer_id, MIN(sale_date) AS first_sale_date FROM mart.fact_store_sales WHERE customer_id <> -1 GROUP BY customer_id) AS first_sales ON s.customer_id = first_sales.customer_id WHERE s.sale_date >= DATE_TRUNC('MONTH', CURRENT_DATE) AND s.customer_id <> -1 GROUP BY s.channel LIMIT 500",
+          "text": "No data found for new vs returning customers this month by channel. This could be due to no sales in the current month or an issue with the date filtering.",
+          "problems": [
+            "expected a clarify",
+            "expected no result/preview, got ['progress', 'progress', 'progress', 'progress', 'progress', 'result', 'progress', 'text', 'done']"
+          ]
+        },
+        {
+          "turn": 2,
+          "user": "Calendar December 2001; new = first purchase ever in that month",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 142.8,
+          "sql": "SELECT s.channel, COUNT(DISTINCT CASE WHEN first_sale_date = s.sale_date THEN s.customer_id END) AS new_customers, COUNT(DISTINCT CASE WHEN first_sale_date <> s.sale_date THEN s.customer_id END) AS returning_customers FROM mart.fact_store_sales AS s JOIN (SELECT customer_id, MIN(sale_date) AS first_sale_date FROM mart.fact_store_sales WHERE customer_id <> -1 GROUP BY customer_id) AS first_sales ON s.customer_id = first_sales.customer_id WHERE s.sale_date >= '2001-12-01' AND s.sale_date <= '2001-12-31' AND s.customer_id <> -1 GROUP BY s.channel LIMIT 500",
+          "text": "In December 2001:\n- **Store channel**: 1,583 new customers and 24,482 returning customers.\n- **Web channel**: 414 new customers and 6,944 returning customers.",
+          "problems": [
+            "SQL lacks 'first_purchase'",
+            "result does not match golden e6 fingerprint"
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "Counts and sales dollars",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 148.7,
+          "sql": "SELECT s.channel, COUNT(*) AS transaction_count, SUM(s.net_paid) AS total_sales_dollars FROM mart.fact_store_sales AS s JOIN (SELECT customer_id, MIN(sale_date) AS first_sale_date FROM mart.fact_store_sales WHERE customer_id <> -1 GROUP BY customer_id) AS first_sales ON s.customer_id = first_sales.customer_id WHERE s.sale_date >= '2001-12-01' AND s.sale_date <= '2001-12-31' AND s.customer_id <> -1 GROUP BY s.channel LIMIT 500",
+          "text": "In December 2001:\n- **Store channel**: 36,271 transactions with total sales of $9,436,445.00.\n- **Web channel**: 10,093 transactions with total sales of $2,627,606.00.",
+          "problems": [
+            "result does not match golden e6 fingerprint"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e7",
+      "title": "Brand revenue on markdown",
+      "session_id": "2ae08d59-a319-4391-be92-bf7a38f47a87",
+      "clarify_asked": true,
+      "results": "2/2",
+      "fingerprints": "0/1",
+      "answer": {
+        "found": 0,
+        "total": 14,
+        "ok": false
+      },
+      "search_called": false,
+      "policy": [
+        "none"
+      ],
+      "sec_per_turn": 78.9,
+      "sec_max": 118.4,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "Revenue and units by brand for SKUs on markdown",
+          "expect": "clarify",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "propose_sql"
+          ],
+          "seconds": 6.6,
+          "sql": null,
+          "text": "",
+          "problems": []
+        },
+        {
+          "turn": 2,
+          "user": "Fiscal Q4 2001",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "describe_table",
+            "describe_table",
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 111.6,
+          "sql": "SELECT d.brand, SUM(s.net_paid) AS revenue, SUM(s.quantity) AS units FROM mart.fact_store_sales AS s JOIN mart.dim_item AS d ON s.item_id = d.item_id JOIN mart.dim_promotion AS p ON s.promo_id = p.promo_id WHERE p.mechanic = 'markdown' AND p.start_date >= '2001-07-01' AND p.end_date <= '2001-09-30' GROUP BY d.brand LIMIT 500",
+          "text": "No data found for markdown promotions in fiscal Q4 2001.",
+          "problems": [
+            "SQL lacks 'fiscal_quarter = 4'"
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "Only brands over 10k revenue",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 118.4,
+          "sql": "SELECT d.brand, SUM(s.net_paid) AS revenue, SUM(s.quantity) AS units FROM mart.fact_store_sales AS s JOIN mart.dim_item AS d ON s.item_id = d.item_id JOIN mart.dim_promotion AS p ON s.promo_id = p.promo_id WHERE p.mechanic = 'markdown' AND p.start_date >= '2001-07-01' AND p.end_date <= '2001-09-30' GROUP BY d.brand HAVING SUM(s.net_paid) > 10000 LIMIT 500",
+          "text": "Still no brands meet the revenue threshold of $10,000 for markdown promotions in fiscal Q4 2001.",
+          "problems": [
+            "result does not match golden e7 fingerprint"
+          ]
+        }
+      ]
+    }
+  ]
+}

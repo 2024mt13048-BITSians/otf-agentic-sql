@@ -6,6 +6,12 @@
     "sql_fragment": "(SUM(net_paid) - SUM(cost)) / NULLIF(SUM(net_paid), 0)"
   },
   {
+    "term_id": "sales",
+    "term": "sales / revenue",
+    "definition": "SUM(fact_store_sales.net_paid) — what customers paid after discounts. ext_sales is the pre-discount extended price; never use it for sales or revenue",
+    "sql_fragment": "SUM(net_paid)"
+  },
+  {
     "term_id": "net_sales",
     "term": "net sales",
     "definition": "SUM(net_paid) minus matching fact_store_returns.return_amt when returns in scope"
@@ -13,12 +19,42 @@
   {
     "term_id": "same_store",
     "term": "same-store",
-    "definition": "stores with open_date before both period starts and close_date null or after both ends"
+    "definition": "stores with open_date before both period starts and close_date null or after both ends; compare each store's sales for the same fiscal_week across fiscal years; % change = (current - prior) / prior"
+  },
+  {
+    "term_id": "promo_lift",
+    "term": "promo lift / promo effectiveness",
+    "definition": "sales on lines carrying the promotion's promo_id vs no-promotion lines (promo_id = 0) for the same item filter, over the promotion's start_date to end_date from dim_promotion; count each sales line once"
+  },
+  {
+    "term_id": "no_promotion",
+    "term": "non-promo / no promotion",
+    "definition": "fact_store_sales.promo_id = 0 marks lines sold without any promotion — the baseline for promo comparisons"
+  },
+  {
+    "term_id": "return_rate",
+    "term": "return rate",
+    "definition": "per store: SUM(fact_store_returns.return_amt) / SUM(fact_store_sales.net_paid) over the same date window (returns by return_date, sales by sale_date); stores with no returns have rate 0"
+  },
+  {
+    "term_id": "trailing_window",
+    "term": "last N days as of a date",
+    "definition": "dates from the as-of date minus N days through the as-of date, inclusive"
   },
   {
     "term_id": "weeks_of_supply",
     "term": "weeks of supply",
-    "definition": "AVG(on_hand_qty) at item×warehouse×day grain / (avg weekly units sold); never SUM(on_hand_qty) across days"
+    "definition": "AVG(on_hand_qty) on the as-of inv_date by warehouse region (dim_warehouse.region) / average weekly units sold (SUM(quantity) / 4) over the four weeks before the as-of date by store region (dim_store.region); never SUM(on_hand_qty) across days"
+  },
+  {
+    "term_id": "new_customer",
+    "term": "new vs returning customer",
+    "definition": "a customer is new in a period when their first purchase ever (MIN(sale_date) over all of fact_store_sales) falls in that period; other customers who bought in the period are returning; count distinct customer_id"
+  },
+  {
+    "term_id": "anonymous_customer",
+    "term": "anonymous customer",
+    "definition": "customer_id = -1 is an anonymous sale; exclude it when counting or classifying customers"
   },
   {
     "term_id": "fiscal_period",

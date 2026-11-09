@@ -1,5 +1,5 @@
 -- Control plane schema (Postgres 16 + pgvector)
--- Authority: generated-docs/lld/otf-agentic-sql/LLD.md
+-- Authority: docs/design/LLD.md
 
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;

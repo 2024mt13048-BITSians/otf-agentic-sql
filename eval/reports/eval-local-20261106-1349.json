@@ -1,0 +1,166 @@
+{
+  "meta": {
+    "started": "2026-11-06T13:49:48",
+    "model": "qwen3-coder:30b",
+    "reasoning_effort": "",
+    "base_url": "http://127.0.0.1:11434/v1",
+    "scale": "sf1",
+    "max_rounds": "10",
+    "passed": 1,
+    "answers_ok": 1,
+    "answers_scored": 1,
+    "minutes": 7.8
+  },
+  "scenarios": [
+    {
+      "id": "e1",
+      "title": "Category margin, fiscal quarter",
+      "session_id": "fc3da3e0-a696-4d50-80f0-7e046201eb66",
+      "clarify_asked": true,
+      "results": "1/2",
+      "fingerprints": "1/2",
+      "answer": {
+        "found": 6,
+        "total": 6,
+        "ok": true
+      },
+      "search_called": false,
+      "policy": [
+        "none"
+      ],
+      "sec_per_turn": 92.5,
+      "sec_max": 158.6,
+      "pass": false,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "Which categories are hurting margin this quarter?",
+          "expect": "clarify",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "propose_sql"
+          ],
+          "seconds": 158.6,
+          "sql": null,
+          "text": "",
+          "problems": []
+        },
+        {
+          "turn": 2,
+          "user": "Fiscal Q3 2001, all banners",
+          "expect": "result",
+          "events": [
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "ask_user"
+          ],
+          "seconds": 14.6,
+          "sql": null,
+          "text": "",
+          "problems": [
+            "expected a result, got ['progress', 'progress', 'progress', 'clarify', 'done'] text=''",
+            "SQL lacks 'fiscal_year = 2001'",
+            "SQL lacks 'fiscal_quarter = 3'",
+            "SQL lacks 'category'"
+          ]
+        },
+        {
+          "turn": 3,
+          "user": "Exclude returns impact \u2014 use net paid only",
+          "expect": "result",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "propose_sql",
+            "execute_read"
+          ],
+          "seconds": 100.6,
+          "sql": "SELECT dim_item.category, (SUM(fact_store_sales.net_paid) - SUM(fact_store_sales.cost)) / NULLIF(SUM(fact_store_sales.net_paid), 0) AS margin_pct FROM mart.fact_store_sales JOIN mart.dim_date ON fact_store_sales.sale_date = dim_date.cal_date JOIN mart.dim_item ON fact_store_sales.item_id = dim_item.item_id WHERE dim_date.fiscal_year = 2001 AND dim_date.fiscal_quarter = 3 GROUP BY dim_item.category ORDER BY margin_pct ASC LIMIT 500",
+          "text": "Based on the analysis of fiscal Q3 2001 sales data (excluding returns), the category with the lowest gross margin percentage is **Books**, followed by **Grocery**, **Electronics**, **Apparel**, **Sports**, and **Home**. This indicates that Books are the weakest performers in terms of margin, while Home and Sports have the highest margins.\n\nHere is the ordering:\n\n1. **Books**: 32.67%\n2. **Grocery**",
+          "problems": []
+        },
+        {
+          "turn": 4,
+          "user": "Show the SQL you ran",
+          "expect": "text",
+          "events": [
+            "result",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "execute_read"
+          ],
+          "seconds": 96.4,
+          "sql": "SELECT dim_item.category, (SUM(fact_store_sales.net_paid) - SUM(fact_store_sales.cost)) / NULLIF(SUM(fact_store_sales.net_paid), 0) AS margin_pct FROM mart.fact_store_sales JOIN mart.dim_date ON fact_store_sales.sale_date = dim_date.cal_date JOIN mart.dim_item ON fact_store_sales.item_id = dim_item.item_id WHERE dim_date.fiscal_year = 2001 AND dim_date.fiscal_quarter = 3 GROUP BY dim_item.category ORDER BY margin_pct ASC LIMIT 500",
+          "text": "The SQL query used to determine the categories with the lowest gross margin percentage in fiscal Q3 2001 is:\n\n```sql\nSELECT \n    dim_item.category,\n    (SUM(fact_store_sales.net_paid) - SUM(fact_store_sales.cost)) / NULLIF(SUM(fact_store_sales.net_paid), 0) AS margin_pct\nFROM mart.fact_store_sales\nJOIN mart.dim_date ON fact_store_sales.sale_date = dim_date.cal_date\nJOIN mart.dim_item ON fact_store",
+          "problems": [
+            "expected no result/preview, got ['progress', 'progress', 'progress', 'result', 'progress', 'text', 'done']"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "e8",
+      "title": "Approve Winter Clearance (controlled write) and undo",
+      "session_id": "44ceb853-93da-4467-9ecd-1712e02ee83e",
+      "clarify_asked": true,
+      "results": "0/0",
+      "fingerprints": "\u2014",
+      "answer": null,
+      "search_called": true,
+      "policy": [
+        "none"
+      ],
+      "sec_per_turn": 45.7,
+      "sec_max": 51.1,
+      "pass": true,
+      "turns": [
+        {
+          "turn": 1,
+          "user": "Approve the Winter Clearance markdown",
+          "expect": "preview",
+          "events": [
+            "preview",
+            "clarify",
+            "done"
+          ],
+          "tools": [
+            "search_semantics",
+            "propose_write",
+            "propose_sql"
+          ],
+          "seconds": 51.1,
+          "sql": "UPDATE mart.dim_promotion SET status = 'approved' WHERE promo_id = 17 AND status = 'draft'",
+          "text": "",
+          "problems": []
+        },
+        {
+          "turn": 2,
+          "user": "Undo that",
+          "expect": "preview",
+          "events": [
+            "preview",
+            "text",
+            "done"
+          ],
+          "tools": [
+            "restore_write"
+          ],
+          "seconds": 40.2,
+          "sql": "ROLLBACK mart.dim_promotion TO SNAPSHOT 1732590615934605665 -- equivalent to: UPDATE mart.dim_promotion SET status = 'draft' WHERE promo_id = 17 AND status = 'approved'",
+          "text": "I undid the approval of the \"Winter Clearance\" markdown promotion. The status has been reverted from `approved` back to `draft`. Let me know if you'd like to proceed or make any adjustments.",
+          "problems": []
+        }
+      ]
+    }
+  ]
+}

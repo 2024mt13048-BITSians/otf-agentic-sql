@@ -1,1 +1,1 @@
-"""Warehouse seed and mart DDL (Phase 1)."""
+"""Warehouse seed (TINY, SF1-scale, TPC-DS dsdgen) and mart DDL."""
